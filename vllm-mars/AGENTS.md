@@ -68,6 +68,19 @@
       `/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib`（SDK 自带 ffmpeg）。
       修复：ENV 补这两个路径后重建。
     PIL（自带 libjpeg）/imageio 路径不受影响（omni 图像生成即走此路径）。
+11. **镜像内必须有 C 编译器（build-essential）——致命**：triton-mars 运行时
+    JIT 编译 host C 模块（`triton/backends/mars/driver.py` 的 `HpccUtils`，
+    vllm mars 内核路径必经），无编译器 → EngineCore 初始化失败（进程内运行
+    报 `Failed to find C compiler`；spawn 的 EngineCore 直接段错误
+    `fail to create device last error buffer`）。官方 HPCC install.sh 装
+    `build-essential` 同理。**对照实证**：旧 ubuntu24.04 镜像（metax 底座带
+    gcc 13.3）容器内 Qwen3.5-4B TP=1 生成 e2e PASS；无 gcc 的新镜像同用例
+    段错误。修复：`debs-toolchain/`（build-essential + libjpeg-turbo8 +
+    libpng16-16，49 deb/70MB）作为独立层加在 vllm 闭包层之后（保持前层
+    缓存稳定），并同步补 ENV 的 ffmpeg 库路径（torchcodec）。
+12. **e2e 脚本必须带 `if __name__ == "__main__":` 守卫**：vllm V1 用 spawn
+    启动 EngineCore，子进程 re-import 主模块；无守卫 → 子进程重入 LLM()
+    → 宿主 RuntimeError（bootstrap）/容器内嵌套初始化崩溃。
 
 ## 3. 组件版本矩阵（0.35 线，2026-12-19）
 
@@ -91,3 +104,5 @@
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
 | 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×X201 + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |
+| 2026-12-19 | `...RC192249`（作废） | ⚠️ 缺 build-essential → 容器内 vllm 引擎初始化失败（triton JIT 无 C 编译器） | ❌ 生成 e2e 段错误（对照：旧 ubuntu24.04 镜像带 gcc → e2e PASS，定位见踩坑 11） | 已停止推送，镜像待删 |
+| 2026-12-20 | （重建中，含 debs-toolchain 层） | — | — | — |

@@ -105,10 +105,23 @@ ENV LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-l
 RUN --mount=type=bind,src=${WHEELS_DIR},dst=/mnt/wheels,ro \
     pip install --no-index --find-links /mnt/wheels --no-deps -r /tmp/requirements-image.txt
 
-# ---- 7) offline serving defaults + build-time sanity check (no GPU needed) --
+# ---- 7) toolchain + media libs ----------------------------------------------
+# triton-mars JIT-compiles host C modules at runtime (vllm mars kernels path)
+# → a C compiler is REQUIRED in the image (official HPCC install.sh installs
+# build-essential for the same reason). torchvision.io needs libjpeg/libpng.
+# Placed AFTER the vllm closure layer so all earlier layers stay cache-stable
+# across rebuilds (only this layer + later ones are rebuilt/re-pushed).
+COPY debs-toolchain/ /tmp/debs-toolchain/
+RUN set -eux; \
+    dpkg -i /tmp/debs-toolchain/*.deb; \
+    dpkg --configure -a; \
+    rm -rf /tmp/debs-toolchain
+
+# ---- 8) offline serving defaults + build-time sanity check (no GPU needed) --
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
-    VLLM_USE_RUST_FRONTEND=0
+    VLLM_USE_RUST_FRONTEND=0 \
+    LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-libs:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib:/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib
 
 RUN python -c "import torch; print('torch', torch.__version__)" && \
     python -c "import vllm; print('vllm import ok (no-GPU)', vllm.__version__)" && \
