@@ -59,15 +59,17 @@
 9. **vllm CLI 需要 GPU 设备节点**：无设备时 `vllm --help` 也会在平台探测期
    调 pyhtsml 查设备 ISA 版本而抛 `NVMLError_NotFound`（RC≠0）。带
    `--device /dev/htcd --device /dev/dri/renderD*` 即正常（RC=0）。
-10. **两个可选媒体扩展的已知缺口**（与真机已验证 venv 状态一致，vllm 均
-    优雅降级，不影响 LLM/图像生成主链路；下轮重建可一并修）：
-    - `torchvision.io` 图像扩展：缺 `libjpeg/libpng`（conda 环境无
-      libjpeg-turbo；官方 install.sh 用 `conda install libjpeg-turbo` 需联网）。
-      修复：deb 集加 `libjpeg-turbo8 libpng16`（jammy main 有）后重建；
-    - `torchcodec`（视频输入解码）：LD_LIBRARY_PATH 缺
-      `/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib`（SDK 自带 ffmpeg）。
-      修复：ENV 补这两个路径后重建。
-    PIL（自带 libjpeg）/imageio 路径不受影响（omni 图像生成即走此路径）。
+10. **媒体扩展依赖链（已全部修复，留档）**：`torchcodec`（视频输入）与
+    `torchvision.io`（图像 IO）在裸 ubuntu 底座上缺一串系统库，逐个补齐：
+    - `libjpeg-turbo8` + `libpng16-16` → torchvision.io；
+    - `libxcb1` + `libfreetype6` → libtorchcodec_core4（SDK ffmpeg 为 4.x，
+      libavcodec.so.58；torchcodec 依次探测 core7/6/5/4，命中 core4 后还差
+      libxcb.so.1/libfreetype.so.6——宿主机系统自带所以真机 venv 从未暴露
+      此缺口，**容器化才显现**；教训：宿主机验证过的栈 ≠ 容器内完整，
+      媒体/IO 类扩展要在容器内用 `ldd | grep "not found"` 全量扫）；
+    - ENV 补 `/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib`。
+    修复后容器内 `import torchcodec.decoders` / `torchvision.io.image` 均 OK。
+    PIL（自带 libjpeg）/imageio 路径不依赖上述库。
 11. **镜像内必须有 C 编译器（build-essential）——致命**：triton-mars 运行时
     JIT 编译 host C 模块（`triton/backends/mars/driver.py` 的 `HpccUtils`，
     vllm mars 内核路径必经），无编译器 → EngineCore 初始化失败（进程内运行
@@ -115,4 +117,5 @@
 |------|-----|----------|------|------|
 | 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×X201 + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |
 | 2026-12-19 | `...RC192249`（作废） | ⚠️ 缺 build-essential → 容器内 vllm 引擎初始化失败（triton JIT 无 C 编译器） | ❌ 生成 e2e 段错误（对照：旧 ubuntu24.04 镜像带 gcc → e2e PASS，定位见踩坑 11） | 已停止推送，镜像待删 |
-| 2026-12-20 | （重建中，含 debs-toolchain 层） | — | — | — |
+| 2026-12-20 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 构建成功（debs-toolchain 44 deb：gcc/g++/make/libc6-dev + libjpeg/libpng/libxcb1/libfreetype6） | ✅ 构建时验证；✅ GPU 冒烟；✅ 生成 e2e GEN_E2E_OK（Qwen3.5-4B TP=1）；✅ TORCHCODEC_OK + TORCHVISION_IO_OK | 待推送（最终版） |
+| 2026-12-20 | `...RC200006`（中间版，作废） | ⚠️ 缺 libxcb1/libfreetype6 → torchcodec 视频输入不可用（LLM/图像生成不受影响） | e2e PASS 但媒体扩展不全 | 未推送 |
