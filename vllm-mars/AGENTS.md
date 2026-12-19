@@ -75,9 +75,19 @@
     `fail to create device last error buffer`）。官方 HPCC install.sh 装
     `build-essential` 同理。**对照实证**：旧 ubuntu24.04 镜像（metax 底座带
     gcc 13.3）容器内 Qwen3.5-4B TP=1 生成 e2e PASS；无 gcc 的新镜像同用例
-    段错误。修复：`debs-toolchain/`（build-essential + libjpeg-turbo8 +
-    libpng16-16，49 deb/70MB）作为独立层加在 vllm 闭包层之后（保持前层
-    缓存稳定），并同步补 ENV 的 ffmpeg 库路径（torchcodec）。
+    段错误。修复：`debs-toolchain/`（gcc/g++/make/libc6-dev +
+    libjpeg-turbo8/libpng16-16，37 deb/61MB）作为独立层加在 vllm 闭包层之后
+    （保持前层缓存稳定），并同步补 ENV 的 ffmpeg 库路径（torchcodec）。
+    ⚠️ 不用 `build-essential` 元包而用 gcc/g++/make/libc6-dev 直装：
+    build-essential → dpkg-dev → libdpkg-perl → perl 链会拉入 perl
+    5.34.0-3ubuntu1.13，其 `perl-base (= 1.13)` 精确版本依赖与基础镜像
+    自带 perl-base 1.11 冲突（dpkg 拒绝配置）。编译器场景用不到 dpkg-dev；
+    若将来确需 build-essential，须同时带入与基础镜像 perl-base 同版本的
+    perl，或先升级基础镜像内的 perl-base。
+    ⚠️ 凡对基础镜像已有包有**精确版本依赖**（`= x.y`）的 deb，必须取与
+    基础镜像完全一致的版本（libc6-dev 的 `libc6 (= ...)` 本次恰好匹配；
+    不匹配时同样会拒绝配置）。抓取后跑一致性校验 + 在真实基础镜像上
+    dpkg 试装（pretest）再定稿。
 12. **e2e 脚本必须带 `if __name__ == "__main__":` 守卫**：vllm V1 用 spawn
     启动 EngineCore，子进程 re-import 主模块；无守卫 → 子进程重入 LLM()
     → 宿主 RuntimeError（bootstrap）/容器内嵌套初始化崩溃。
