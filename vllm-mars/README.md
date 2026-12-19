@@ -52,14 +52,23 @@ bash build.sh
 
 ## 运行
 
+> **GPU 直通（Mars 平台）**：容器内 GPU 需要三类设备节点 + 大共享内存：
+> `/dev/htcd`（驱动控制）+ `/dev/dri/renderD*`（每卡一个渲染节点）+
+> `--shm-size`（默认 64MB 不够）。本机（2×X201）示例：
+> `--device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 --shm-size=16g`。
+> 设备节点清单在每台宿主机上确认：`ls /dev/htcd* /dev/dri/`，或捕获宿主机
+> GPU 进程打开的 fd（`ls -l /proc/<pid>/fd | grep /dev/`）。
+
 ```bash
-# GPU 冒烟
-docker run --rm --gpus all <镜像> python -c "
+# GPU 冒烟（设备节点按宿主机实际调整）
+docker run --rm --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g <镜像> python -c "
 import torch; assert torch.cuda.is_available()
 x = torch.randn(256,256,device='cuda'); print(float((x@x).sum()))"
 
 # LLM 服务（挂载权重 + 卡）
-docker run --gpus all -v /path/Qwen4-35B-A3B:/models/qwen4 -p 8000:8000 <镜像> \
+docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g -v /path/Qwen4-35B-A3B:/models/qwen4 -p 8000:8000 <镜像> \
   vllm serve /models/qwen4 --served-model-name qwen4 \
   --tensor-parallel-size 2 --trust-remote-code --max-model-len 4096 \
   --gpu-memory-utilization 0.92 --enforce-eager --port 8000

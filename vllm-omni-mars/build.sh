@@ -38,7 +38,8 @@ OMNI_WHEELS_DIR="${OMNI_WHEELS_DIR:-${MATERIALS_HOME}/omni-wheels}"
 FW_TAG="${VLLM_MARS_FULL%%.torch*}"
 FW_TAG="$(sed -E 's/^([0-9]+\.[0-9]+)\.0\+/\1+/' <<<"$FW_TAG" | tr '+' '.')"
 TORCH_TAG="torch$(cut -d. -f1,2 <<<"$TORCH_VERSION")"
-RC_TAG="${RC_TAG:-RC$(date +%d%H%M)}"
+# RC 日时分按北京时间（构建机可能为 UTC 时区，必须显式 TZ）
+RC_TAG="${RC_TAG:-RC$(TZ=Asia/Shanghai date +%d%H%M)}"
 TAG="${FW_TAG}-${TORCH_TAG}-${PY_VERSION}-${OS_TAG}-${ARCH_TAG}-${RC_TAG}"
 IMAGE="${REGISTRY}/${NAMESPACE}/${FRAMEWORK}:${TAG}"
 
@@ -61,7 +62,7 @@ rsync -a "$OMNI_WHEELS_DIR/" "$STAGE_DIR/"
 # 齐套检查（omni 核心 + requirements 闭包）
 missing=0
 for pat in "vllm_omni-${VLLM_OMNI_VERSION}-py3" "vllm_omni_mars-${VLLM_OMNI_MARS_VERSION}-py3"; do
-    if ! ls "$STAGE_DIR"/${pat}*.whl >/dev/null 2>&1; then
+    if ! find "$STAGE_DIR" -maxdepth 1 -iname "${pat}*.whl" | grep -q .; then
         echo "[material] MISSING wheel: ${pat}*.whl" >&2
         missing=1
     fi
@@ -70,8 +71,8 @@ while IFS= read -r line; do
     [ -z "$line" ] && continue
     name="${line%%==*}"; ver="${line##*==}"
     nfile="${name//-/_}"
-    if ! ls "$STAGE_DIR"/${nfile}-${ver}-*.whl >/dev/null 2>&1 && \
-       ! ls "$STAGE_DIR"/${name}-${ver}-*.whl >/dev/null 2>&1; then
+    if ! find "$STAGE_DIR" -maxdepth 1 -iname "${nfile}-${ver}-*.whl" | grep -q . && \
+       ! find "$STAGE_DIR" -maxdepth 1 -iname "${name}-${ver}-*.whl" | grep -q .; then
         echo "[material] MISSING closure wheel: ${name}==${ver}" >&2
         missing=1
     fi

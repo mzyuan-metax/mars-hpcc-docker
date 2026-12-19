@@ -45,7 +45,8 @@ WHEELS_DIR="${WHEELS_DIR:-${MATERIALS_HOME}/wheels}"
 FW_TAG="${VLLM_MARS_FULL%%.torch*}"                 # 0.35.0+g17de166.hpcc3.10.2.6
 FW_TAG="$(sed -E 's/^([0-9]+\.[0-9]+)\.0\+/\1+/' <<<"$FW_TAG" | tr '+' '.')"
 TORCH_TAG="torch$(cut -d. -f1,2 <<<"$TORCH_VERSION")"
-RC_TAG="${RC_TAG:-RC$(date +%d%H%M)}"
+# RC 日时分按北京时间（构建机可能为 UTC 时区，必须显式 TZ）
+RC_TAG="${RC_TAG:-RC$(TZ=Asia/Shanghai date +%d%H%M)}"
 TAG="${FW_TAG}-${TORCH_TAG}-${PY_VERSION}-${OS_TAG}-${ARCH_TAG}-${RC_TAG}"
 IMAGE="${REGISTRY}/${NAMESPACE}/${FRAMEWORK}:${TAG}"
 

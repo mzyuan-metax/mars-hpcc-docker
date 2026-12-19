@@ -24,7 +24,8 @@
   不在 wheel 闭包内（沿用 12-17 ubuntu24.04 线验证过的做法）。
 - **构建时验证不含 GPU**：已实证 `import torch`/`import vllm` 在无卡容器内
   正常（cuda.is_available()=False 不抛错）；GPU 相关验证一律放构建后
-  `docker run --gpus all`（见 README 门禁）。
+  带设备节点的容器内执行（`--device /dev/htcd --device /dev/dri/renderD*`，
+  见 README 门禁与踩坑 6）。
 
 ## 2. 本镜像踩坑记录（按时间）
 
@@ -43,6 +44,30 @@
    正常现象。
 5. **pip 镜像源配置**：`/etc/pip.conf` 写清华源（用户要求）；apt 源 sed 成
    阿里云。两者仅是"配置好备用"，构建全程 `--no-index` 不依赖网络。
+6. **容器 GPU 直通 ≠ `--gpus all`**：构建机 docker 无 GPU runtime（仅 runc），
+   `--gpus all` 无效；Mars GPU 需显式传设备节点：`--device /dev/htcd`
+   （驱动控制，major 507）+ `--device /dev/dri/renderD128[129]`（每卡 DRM
+   渲染节点，major 226）+ `--shm-size=16g`（mars torch 用 /dev/shm 快照，
+   默认 64MB 不够）。只传 /dev/htcd 会报 "CUDA driver initialization
+   failed"。设备清单确认法：`ls /dev/htcd* /dev/dri/` 或捕获宿主机 GPU
+   进程 fd（`ls -l /proc/<pid>/fd | grep /dev/`，实测 = htcd + renderD128/129）。
+7. **RC tag 时区**：构建机时钟为 UTC——build.sh 的 RC 必须
+   `TZ=Asia/Shanghai date +%d%H%M`（北京时间日时分），否则 RC 偏 8 小时。
+8. **BuildKit 导出耗时**：全新增量层（SDK 6GB + torch/vllm ~15GB）导出+解包
+   约 30-40 分钟（`#16 exporting/unpacking`），属正常，勿误判卡死；
+   磁盘监控 `df /mnt/data2`（docker data-root）持续增长即在推进。
+9. **vllm CLI 需要 GPU 设备节点**：无设备时 `vllm --help` 也会在平台探测期
+   调 pyhtsml 查设备 ISA 版本而抛 `NVMLError_NotFound`（RC≠0）。带
+   `--device /dev/htcd --device /dev/dri/renderD*` 即正常（RC=0）。
+10. **两个可选媒体扩展的已知缺口**（与真机已验证 venv 状态一致，vllm 均
+    优雅降级，不影响 LLM/图像生成主链路；下轮重建可一并修）：
+    - `torchvision.io` 图像扩展：缺 `libjpeg/libpng`（conda 环境无
+      libjpeg-turbo；官方 install.sh 用 `conda install libjpeg-turbo` 需联网）。
+      修复：deb 集加 `libjpeg-turbo8 libpng16`（jammy main 有）后重建；
+    - `torchcodec`（视频输入解码）：LD_LIBRARY_PATH 缺
+      `/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib`（SDK 自带 ffmpeg）。
+      修复：ENV 补这两个路径后重建。
+    PIL（自带 libjpeg）/imageio 路径不受影响（omni 图像生成即走此路径）。
 
 ## 3. 组件版本矩阵（0.35 线，2026-12-19）
 
@@ -65,4 +90,4 @@
 
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
-| 2026-12-19 | （构建中，RC 待定） | 构建+构建时验证通过 | GPU 冒烟/e2e 待跑 | 待推送 |
+| 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×X201 + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |

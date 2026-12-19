@@ -63,7 +63,11 @@ bash build.sh            # 产出 registry.cn-shanghai.aliyuncs.com/insi-tech/<�
 
 ```bash
 # 通用冒烟（GPU 可见性 + torch 计算）
-docker run --rm --gpus all <镜像> python -c "
+# 注意：Mars 平台不用 --gpus（构建机 docker 无 GPU runtime），需显式设备节点：
+#   /dev/htcd（驱动控制）+ /dev/dri/renderD*（每卡一个）+ --shm-size（≥8g）
+# 每台宿主机用 `ls /dev/htcd* /dev/dri/` 确认节点清单（2×X201 = htcd + renderD128/129）
+docker run --rm --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g <镜像> python -c "
 import torch
 assert torch.cuda.is_available(), 'no GPU'
 x = torch.randn(256, 256, device='cuda')
@@ -136,5 +140,5 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
 
 | 日期 | 镜像 | tag | 组件版本摘要 | 验证 | 状态 |
 |------|------|-----|--------------|------|------|
-| （待填） | vllm-mars | | | | 构建中 |
-| （待填） | vllm-omni-mars | | | | 构建中 |
+| 2026-12-19 | vllm-mars | 0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249 | SDK 3.10.2.6 / 驱动 3.100.2 / torch 2.13.0+mars / vllm 0.35.0+empty / vllm_mars 0.35.0+g17de166 / hcoplib 0.4.17 | 构建时验证 + GPU 冒烟 PASS | 已构建，待推送 |
+| 2026-12-19 | vllm-omni-mars | 0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192304 | 基 vllm-mars + vllm_omni 0.35.0rc1 / vllm_omni_mars 0.35.0+g1b0ec5b + 闭包 132 pin | 构建中 | 构建中 |
