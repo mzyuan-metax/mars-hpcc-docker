@@ -99,6 +99,11 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
 - ACR 凭据目录示例：`{"auths":{"registry.cn-shanghai.aliyuncs.com":{"auth":"<base64 user:pass>"}}}`；
 - 推送大镜像耗时长（数十 GB 级），用 nohup/后台任务并轮询日志；
 - 推送后用 `crane ls <registry>/<ns>/<框架>` 确认 tag 存在。
+- **blob 按仓库隔离**：派生镜像（vllm-omni-mars）与基础镜像（vllm-mars）共享的
+  layer 在不同仓库间**不会自动复用**——ACR 不支持跨仓库 blob mount（mount API
+  返回 401，双 scope token 亦无效），派生镜像推送会重传全部共享层。实测带宽
+  ~4MB/s，11GB 派生镜像约 45 分钟。推送顺序：先基础镜像，后派生镜像。
+- 工作机上传带宽是推送瓶颈（实测 ~4MB/s 到上海 ACR）；6GB 单层约 24 分钟。
 
 ## 6. 已知坑与经验（持续记录）
 

@@ -117,5 +117,5 @@
 |------|-----|----------|------|------|
 | 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×X201 + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |
 | 2026-12-19 | `...RC192249`（作废） | ⚠️ 缺 build-essential → 容器内 vllm 引擎初始化失败（triton JIT 无 C 编译器） | ❌ 生成 e2e 段错误（对照：旧 ubuntu24.04 镜像带 gcc → e2e PASS，定位见踩坑 11） | 已停止推送，镜像待删 |
-| 2026-12-20 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 构建成功（debs-toolchain 44 deb：gcc/g++/make/libc6-dev + libjpeg/libpng/libxcb1/libfreetype6） | ✅ 构建时验证；✅ GPU 冒烟；✅ 生成 e2e GEN_E2E_OK（Qwen3.5-4B TP=1）；✅ TORCHCODEC_OK + TORCHVISION_IO_OK | 待推送（最终版） |
+| 2026-12-20 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 构建成功（debs-toolchain 44 deb：gcc/g++/make/libc6-dev + libjpeg/libpng/libxcb1/libfreetype6） | ✅ 构建时验证；✅ GPU 冒烟；✅ 生成 e2e GEN_E2E_OK（Qwen3.5-4B TP=1）；✅ TORCHCODEC_OK + TORCHVISION_IO_OK | ✅ **已推送 ACR**（digest sha256:6201b998...，13 层，2026-12-20 01:07） |
 | 2026-12-20 | `...RC200006`（中间版，作废） | ⚠️ 缺 libxcb1/libfreetype6 → torchcodec 视频输入不可用（LLM/图像生成不受影响） | e2e PASS 但媒体扩展不全 | 未推送 |
