@@ -1,0 +1,19 @@
+# 构建物料（大文件，绝不入库；由 stage_materials.sh 从规范位置暂存）
+vllm-mars/materials/
+vllm-mars/wheels/
+vllm-omni-mars/materials/
+vllm-omni-mars/wheels/
+vllm-omni-mars/omni-wheels/
+
+# 构建日志
+build-*.log
+*.log
+
+# 导出镜像包
+*.tar
+*.tar.xz
+*.tar.gz
+
+# Python
+__pycache__/
+*.pyc

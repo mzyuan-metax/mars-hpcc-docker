@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# =============================================================================
+# vllm-mars 构建脚本（在离线构建机上执行）
+#
+# 用法:
+#   bash build.sh                     # 默认 0.35 线 + ubuntu22.04/amd64
+#   RC_TAG=RC192140 bash build.sh     # 指定 RC tag（复建同 tag）
+#   OS_TAG=kylinv11 ARCH_TAG=arm64 ... bash build.sh   # 其他 OS/架构线
+#
+# 物料位置/版本均可用环境变量覆盖（见下）。构建前逐项校验物料存在性。
+# =============================================================================
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# ----------------------------- 命名 -----------------------------------------
+REGISTRY="${REGISTRY:-registry.cn-shanghai.aliyuncs.com}"
+NAMESPACE="${NAMESPACE:-insi-tech}"
+FRAMEWORK="${FRAMEWORK:-vllm-mars}"
+
+# ----------------------- 组件版本（当前发布线：0.35） ------------------------
+HPCC_SDK_VERSION="${HPCC_SDK_VERSION:-3.10.2.6}"
+MARS_DRIVER_VERSION="${MARS_DRIVER_VERSION:-3.100.2}"
+TORCH_VERSION="${TORCH_VERSION:-2.13.0+mars3.10.2.6}"
+TRITON_VERSION="${TRITON_VERSION:-3.6.0+mars3.10.2.6torch2.13}"
+VLLM_VERSION="${VLLM_VERSION:-0.35.0+empty}"
+VLLM_MARS_FULL="${VLLM_MARS_FULL:-0.35.0+g17de166.hpcc3.10.2.6.torch2.13.0}"
+HCOP_LIB_VERSION="${HCOP_LIB_VERSION:-0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13}"
+PY_VERSION="${PY_VERSION:-py312}"
+OS_TAG="${OS_TAG:-ubuntu22.04}"
+ARCH_TAG="${ARCH_TAG:-amd64}"
+BASE_IMAGE="${BASE_IMAGE:-ubuntu:22.04}"
+
+# --------------------------- 物料路径（构建机） ------------------------------
+MATERIALS_HOME="${MATERIALS_HOME:-$HOME/mars-hpcc-docker-materials}"
+CONDA_TAR="${CONDA_TAR:-/mnt/data1/pkgs/${HPCC_SDK_VERSION}/.layerspec/conda-py312-x86_64.tar}"
+DRIVER_RUN="${DRIVER_RUN:-/mnt/data1/pkgs/X201/mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run}"
+SDK_DIR="${SDK_DIR:-/mnt/data1/pkgs/X201/hpcc-sdk-${HPCC_SDK_VERSION}}"
+WHEELS_DIR="${WHEELS_DIR:-${MATERIALS_HOME}/wheels}"
+
+# --------------------------- 镜像 tag 生成 -----------------------------------
+# 规则: [框架版本(含SDK)]-torchX.Y-pyZZZ-OS-ARCH-RCDDHHMM
+# 注意: docker/OCI tag 不允许 '+'，wheel 本地版本的 '+' 渲染为 '.'
+#   0.35.0+g17de166.hpcc3.10.2.6.torch2.13.0
+#   -> 0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC<DDHHMM>
+FW_TAG="${VLLM_MARS_FULL%%.torch*}"                 # 0.35.0+g17de166.hpcc3.10.2.6
+FW_TAG="$(sed -E 's/^([0-9]+\.[0-9]+)\.0\+/\1+/' <<<"$FW_TAG" | tr '+' '.')"
+TORCH_TAG="torch$(cut -d. -f1,2 <<<"$TORCH_VERSION")"
+RC_TAG="${RC_TAG:-RC$(date +%d%H%M)}"
+TAG="${FW_TAG}-${TORCH_TAG}-${PY_VERSION}-${OS_TAG}-${ARCH_TAG}-${RC_TAG}"
+IMAGE="${REGISTRY}/${NAMESPACE}/${FRAMEWORK}:${TAG}"
+
+# --------------------------- 物料校验 ----------------------------------------
+missing=0
+for item in "$CONDA_TAR:conda-py312" "$DRIVER_RUN:mars-driver" "$SDK_DIR:hpcc-sdk" "$WHEELS_DIR:wheels"; do
+    path="${item%%:*}"; name="${item##*:}"
+    if [ ! -e "$path" ]; then
+        echo "[material] MISSING ${name}: ${path}" >&2
+        missing=1
+    else
+        echo "[material] ok ${name}: ${path}"
+    fi
+done
+[ "$missing" -eq 0 ] || { echo "物料缺失，终止构建（见根 AGENTS.md §2 物料清单）" >&2; exit 1; }
+
+# 关键 wheel 存在性抽查
+for pat in "torch-${TORCH_VERSION}-cp312" "triton-${TRITON_VERSION}-cp312" \
+           "vllm-${VLLM_VERSION}-cp312" "vllm_mars-" "hcoplib-"; do
+    if ! ls "$WHEELS_DIR"/${pat}*.whl >/dev/null 2>&1; then
+        echo "[material] MISSING wheel matching: ${pat}*.whl in ${WHEELS_DIR}" >&2
+        missing=1
+    fi
+done
+[ "$missing" -eq 0 ] || exit 1
+
+# --------------------------- 物料暂存进构建上下文 ----------------------------
+# BuildKit bind-mount source 相对构建上下文解析，大物料先 rsync 进本目录
+# （幂等；首次约 12GB，之后增量）。SKIP_STAGE=1 可跳过（已暂存时）。
+if [ "${SKIP_STAGE:-0}" != "1" ]; then
+    bash stage_materials.sh
+fi
+
+# --------------------------- 构建 --------------------------------------------
+LOG="build-$(date +%Y%m%d-%H%M%S).log"
+echo "[build] image  : ${IMAGE}"
+echo "[build] base   : ${BASE_IMAGE}"
+echo "[build] log    : ${LOG}"
+
+docker build \
+    --file Dockerfile \
+    --progress=plain \
+    --build-arg BASE_IMAGE="$BASE_IMAGE" \
+    --build-arg HPCC_SDK_VERSION="$HPCC_SDK_VERSION" \
+    --build-arg MARS_DRIVER_VERSION="$MARS_DRIVER_VERSION" \
+    --build-arg TORCH_VERSION="$TORCH_VERSION" \
+    --build-arg TRITON_VERSION="$TRITON_VERSION" \
+    --build-arg VLLM_VERSION="$VLLM_VERSION" \
+    --build-arg VLLM_MARS_VERSION="$VLLM_MARS_FULL" \
+    --build-arg HCOP_LIB_VERSION="$HCOP_LIB_VERSION" \
+    --tag "$IMAGE" \
+    --tag "${FRAMEWORK}:dev-${OS_TAG}-${ARCH_TAG}" \
+    . 2>&1 | tee "$LOG"
+
+echo
+echo "[build] DONE: ${IMAGE}"
+echo "[build] 本地别名: ${FRAMEWORK}:dev-${OS_TAG}-${ARCH_TAG}"
+echo "[next ] 验证门禁见 README.md（GPU 冒烟 + 导入探针 + 生成 e2e），通过后按根 AGENTS.md §5 推送"

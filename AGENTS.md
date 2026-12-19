@@ -1,0 +1,140 @@
+# AGENTS.md — mars-hpcc-docker 运维手册
+
+> 供 Agent/运维人员执行镜像构建与发布。
+> **安全红线**：本仓库会被推送/共享——严禁把构建机/发布机的 IP、账号、密码、
+> token 写入本仓库任何文件。凭据只通过环境变量或本地未跟踪文件注入
+> （如 `DOCKER_CONFIG` 指向本地 docker 配置目录）。
+
+## 1. 环境拓扑
+
+| 角色 | 说明 | 网络 |
+|------|------|------|
+| 工作机（本仓库所在） | 物料准备、git 仓库、crane 推送 ACR | 有外网（可达 Docker Hub / 阿里云镜像 / ACR） |
+| 构建机（真机） | Mars GPU 真机，`docker build` 在此执行 | **air-gapped**（无任何外网，含 ACR 公网/VPC 均不可达） |
+| ACR | `registry.cn-shanghai.aliyuncs.com/insi-tech` | 仅工作机可达 |
+
+构建机连接方式（凭据经环境变量注入，勿写入仓库）：
+
+```bash
+export BH=<构建机地址> BU=<用户>          # ssh 直连
+# 或本地已配置好的 ssh config / 密钥
+```
+
+## 2. 物料清单（构建机侧）
+
+所有大体积物料放在构建机本地目录（默认 `/mnt/data1/pkgs` 与
+`~/mars-hpcc-docker-materials/`），构建时以 BuildKit bind mount 挂入，
+**不进 git、不进 build context tar**。
+
+| 物料 | 默认位置（构建机） | 用途 | 来源 |
+|------|--------------------|------|------|
+| 基础镜像离线包 | `~/mars-hpcc-docker-materials/ubuntu-22.04-amd64.tar` | `docker load` 后作 FROM | 工作机 `crane pull --platform linux/amd64 index.docker.io/library/ubuntu:22.04` |
+| conda py3.12 环境 | `/mnt/data1/pkgs/<SDK版本>/.layerspec/conda-py312-x86_64.tar` | 镜像内 Python 3.12（官方 HPCC 发行） | HPCC SDK 配套包 |
+| Mars GPU 驱动 | `/mnt/data1/pkgs/X201/mars-driver-<版本>-deb-x86_64.run` | 容器内用户态驱动（`-m umd`） | Mars 驱动发布包 |
+| HPCC SDK | `/mnt/data1/pkgs/X201/hpcc-sdk-<版本>/`（含 `hthpcc-sdk-install.sh` + `deb/`） | 编译器+用户态驱动+工具链 | HPCC SDK 发布包 |
+| 运行时 wheel 闭包 | `~/mars-hpcc-docker-materials/wheels/` | torch/triton/vllm/hcoplib 及全部运行依赖 | 各仓库 Release + 真机构建产物（见各镜像 README） |
+| Omni wheel | `~/mars-hpcc-docker-materials/omni-wheels/` | vllm_omni + vllm_omni_mars + omni 闭包增量 | VLLM-omni-mars Release + 真机 wheelhouse |
+| 离线系统 deb | 各镜像目录 `debs/`（随仓库） | curl/vim/wget + 运行库 | `tools/fetch_jammy_debs.py`（工作机联网抓取） |
+
+物料校验：各镜像 `build.sh` 启动时逐项检查存在性，缺项即报错退出。
+
+## 3. 通用构建流程（每个镜像目录同构）
+
+```bash
+# 工作机 → 构建机同步仓库（排除大物料）
+rsync -a --delete mars-hpcc-docker/ <构建机>:~/mars-hpcc-docker/
+
+# 构建机：基础镜像离线包入库（仅首次）
+docker load -i ~/mars-hpcc-docker-materials/ubuntu-22.04-amd64.tar
+
+# 构建机：进入镜像目录执行构建（物料路径可用环境变量覆盖）
+cd ~/mars-hpcc-docker/vllm-mars
+bash build.sh            # 产出 registry.cn-shanghai.aliyuncs.com/insi-tech/<框架>:<tag>
+```
+
+`build.sh` 约定：
+- 组件版本、物料路径、OS/ARCH、tag 前缀全部环境变量可覆盖（默认值=当前发布线）；
+- RC tag 自动生成：`RC$(date +%d%H%M)`（日时分）；也可 `RC_TAG=` 指定复建同一 tag；
+- 构建日志落盘 `build-<时间戳>.log`（构建机侧，不入库）。
+
+## 4. 验证门禁（构建后、打 tag 推送前）
+
+构建机有真 GPU（Mars X201），验证必须在容器内带卡执行：
+
+```bash
+# 通用冒烟（GPU 可见性 + torch 计算）
+docker run --rm --gpus all <镜像> python -c "
+import torch
+assert torch.cuda.is_available(), 'no GPU'
+x = torch.randn(256, 256, device='cuda')
+print('GPU matmul ok:', float((x @ x).sum()))"
+
+# 各镜像专属门禁见其 README（导入探针 / CLI / 生成 e2e）
+```
+
+判过标准（从严）：
+1. 容器内 `torch.cuda.is_available()` 为 True 且 matmul 数值正常；
+2. 框架导入探针全绿（版本与 tag 声明一致）；
+3. 各镜像 README 列出的 e2e（LLM 生成 / 多模态生成）通过。
+
+## 5. 推送流程（工作机执行）
+
+构建机无外网 → 镜像经 `docker save` 回传工作机，由 crane 推送：
+
+```bash
+# 构建机导出（xz 压缩，~2-4x 缩小）
+docker save <镜像>:<tag> | xz -T 0 > /path/to/image.tar.xz
+
+# 回传工作机后推送（DOCKER_CONFIG 指向含 ACR 凭据的配置目录）
+xz -dc image.tar.xz | ...   # crane 不接受 stdin，需落盘为 docker-archive tar
+DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
+```
+
+注意：
+- crane 推送前确认 tag 字符合法（无 `+`，见根 README 注意事项 1）；
+- ACR 凭据目录示例：`{"auths":{"registry.cn-shanghai.aliyuncs.com":{"auth":"<base64 user:pass>"}}}`；
+- 推送大镜像耗时长（数十 GB 级），用 nohup/后台任务并轮询日志；
+- 推送后用 `crane ls <registry>/<ns>/<框架>` 确认 tag 存在。
+
+## 6. 已知坑与经验（持续记录）
+
+### 构建
+1. **ubuntu:22.04 基础镜像无 `libgomp1`**：mars torch 导入即需
+   `libgomp.so.1`。离线 deb 集必须含 `libgomp1`（已入 `vllm-mars/debs/`）。
+   新基础镜像/新组件先做"容器内导入冒烟"再定稿 Dockerfile。
+2. **jammy 的 vim 依赖 libpython3.10**（vim 内置 python）：离线 deb 闭包会
+   连带 python3.10 运行库，属正常，勿删。
+3. **离线 deb 闭包工具**：`tools/fetch_jammy_debs.py`（工作机运行，阿里云源，
+   自动解析 Depends/Pre-Depends 传递闭包、跳过基础镜像已有包）。抓取后必须做
+   一致性校验（每个 deb 的依赖 ∈ 基础镜像 ∪ deb 集），并**剔除基础镜像已有包**
+   （如 libc6/dpkg/tar——容器内升级 glibc/dpkg 有风险）。
+4. **驱动只装用户态**：容器内 `htdriver-install.sh -m umd`（仅 htsmt 等用户态
+   包）；内核驱动由宿主机提供，切勿在容器内装 `mars-linux`/dkms 包。
+5. **SDK 安装**：`hthpcc-sdk-install.sh -f`（llvm+umd+tools 全用户态），装完写
+   `/etc/ld.so.conf.d/hpcc.conf` + `ldconfig`。SDK deb 外部依赖仅
+   `libnuma1`（htkw/htucx）与 `libssl1.1|libssl3`（htompi，jammy 用 libssl3，
+   基础镜像已含）。
+6. **BuildKit bind mount 用构建机绝对路径**（大物料不进 context）；`COPY` 仅用
+   于小文件（debs/xcb-libs/requirements）。
+7. **pip 全离线**：`--no-index --find-links <wheel目录> --no-deps`，依赖以
+   requirements 文件精确 pin（真机 venv 验证过的闭包），禁止解析期联网。
+8. **torch/triton 先装**（`--no-deps`），requirements 闭包随后（含其运行依赖
+   sympy/networkx/jinja2/filelock/fsspec 等；已装同版本会被 pip 跳过）。
+
+### 命名/发布
+9. **tag 禁 `+`**：wheel 本地版本 `+` → tag 中渲染为 `.`（Docker/OCI 语法）。
+10. **RC 日时分**格式 `RC$(date +%d%H%M)`，例 `RC192140` = 12月19日 21:40。
+11. 派生镜像 tag 前缀与基础镜像一致（见根 README 注意事项 4）。
+
+### 真机环境
+12. 构建机磁盘：单镜像展开后 ~60GB（SDK 12GB + torch/vllm 层 ~19GB + 基础），
+    构建前 `df` 确认 ≥150GB 可用；构建失败残留用 `docker system prune` 清理。
+13. 构建机 docker data-root 在独立数据盘（`/mnt/data2/docker`），容量单独确认。
+14. 长构建用 `nohup setsid ... &` detach + 日志轮询（ssh 会话断开不影响构建）。
+
+## 7. 发布记录台账
+
+| 日期 | 镜像 | tag | 组件版本摘要 | 验证 | 状态 |
+|------|------|-----|--------------|------|------|
+| （待填） | vllm-mars | | | | 构建中 |
+| （待填） | vllm-omni-mars | | | | 构建中 |
