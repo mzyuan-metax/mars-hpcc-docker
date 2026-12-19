@@ -53,7 +53,8 @@
 
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
-| 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192304` | ✅ 构建成功（37.5GB 磁盘/12.3GB 内容；基 vllm-mars + omni 层） | ✅ 构建时验证（vllm_omni 0.35.0rc1 / vllm_omni_mars 0.35.0+g1b0ec5b / huggingface_hub 2.8.0 / omni_plugins=['mars']）；✅ 容器 GPU 探针（HtsmlHpccPlatform + 2×X201 + HPCC 兼容性检查通过）；diffusion e2e 见下 | 推送中 |
+| 2026-12-19 | `...RC192304`（作废） | ⚠️ 基础镜像缺 build-essential（继承自旧 vllm-mars） | 未单独测（基础问题在 vllm-mars 层修复） | 未推送，镜像已删 |
+| 2026-12-20 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | ✅ 构建成功（基 vllm-mars RC200022 + omni 层） | ✅ 构建时验证（vllm_omni 0.35.0rc1 / vllm_omni_mars 0.35.0+g1b0ec5b / hub 2.8.0 / omni_plugins=['mars']）；✅ 容器探针（HtsmlHpccPlatform + 2×X201 + torchcodec）；diffusion e2e 见下 | **最终版，推送中** |
 
 ## 5. 容器探针结果（2026-12-19）
 
