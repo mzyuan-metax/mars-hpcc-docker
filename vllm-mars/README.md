@@ -86,6 +86,18 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
 4. **生成 e2e**：小模型（如 Qwen3.5-4B / Qwen4-35B-A3B 短序列）单卡/双卡生成
    循环通过（参考 VLLM_MARS_E2E_TEST_REPORT 的口径）。
 
+e2e 脚本：`gen_e2e.py`（本目录，Qwen3.5-4B 单卡示例）：
+
+```bash
+docker run --rm --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g -v /path/Qwen3.5-4B:/models/qwen35-4b:ro \
+  -v $PWD/gen_e2e.py:/gen_e2e.py:ro <镜像> python /gen_e2e.py
+# 判过：输出两条生成文本 + GEN_E2E_OK
+```
+
+⚠️ e2e 脚本必须带 `if __name__ == "__main__":` 守卫（vllm V1 spawn
+EngineCore 会 re-import 主模块；无守卫 → 子进程重入 → 崩溃）。
+
 ## 已知限制
 
 - 容器内仅用户态驱动；**宿主机必须已装 Mars 内核驱动**（版本配套，见驱动包说明）；
