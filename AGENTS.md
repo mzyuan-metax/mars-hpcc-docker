@@ -26,6 +26,12 @@ export BH=<构建机地址> BU=<用户>          # ssh 直连
 `~/mars-hpcc-docker-materials/`），构建时以 BuildKit bind mount 挂入，
 **不进 git、不进 build context tar**。
 
+> **物理位置（2026-12-20 迁移）**：工作物料目录物理落在数据盘
+> `/mnt/data1/mars-hpcc-docker-materials/`（6TB 级），`~/mars-hpcc-docker-materials`
+> 是指向它的软链。build.sh 的 `$HOME/mars-hpcc-docker-materials` 默认路径、
+> 日常命令、`docker save` 输出均经软链自动落到 /mnt/data1，**无需改脚本**。
+> 离线镜像 tar 也统一存此处。SDK/驱动安装包仍在 `/mnt/data1/pkgs/`。
+
 | 物料 | 默认位置（构建机） | 用途 | 来源 |
 |------|--------------------|------|------|
 | 基础镜像离线包 | `~/mars-hpcc-docker-materials/ubuntu-22.04-amd64.tar` | `docker load` 后作 FROM | 工作机 `crane pull --platform linux/amd64 index.docker.io/library/ubuntu:22.04` |
@@ -104,6 +110,11 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
   返回 401，双 scope token 亦无效），派生镜像推送会重传全部共享层。实测带宽
   ~4MB/s，11GB 派生镜像约 45 分钟。推送顺序：先基础镜像，后派生镜像。
 - 工作机上传带宽是推送瓶颈（实测 ~4MB/s 到上海 ACR）；6GB 单层约 24 分钟。
+- **`crane push` 直接消费 `docker save` 的 tar，无需 `docker load`**（crane 无
+  daemon：解析 tar 的 layer/manifest 直推 registry）。工作机无需运行 docker。
+- **推完即释放（标准流程）**：`crane push` 成功后立即删除工作机
+  `.docker-push/*.tar`（镜像本体保留在构建机 docker + /mnt/data1 物料目录），
+  避免工作机（WSL）磁盘被大 tar 占用。
 
 ## 6. 已知坑与经验（持续记录）
 
