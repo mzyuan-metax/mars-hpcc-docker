@@ -128,16 +128,30 @@ RUN set -eux; \
     dpkg --configure -a; \
     rm -rf /tmp/debs-toolchain
 
+# ---- 7.5) cu-bridge nvcc shim for sglang-kernel JIT -------------------------
+# sglang-kernel JIT-compiles some kernels (sgl_kernel_jit_*) at runtime via
+# <CUDA_HOME>/bin/nvcc. Mars has no NVIDIA nvcc; the SDK's cu-bridge provides
+# `cucc` (nvcc-flag-compatible, targets htcc). The shim exposes cucc as nvcc
+# so sglang's JIT toolchain finds a working device compiler.
+COPY cu-bridge-nvcc.sh /usr/local/cuda/bin/nvcc
+RUN chmod +x /usr/local/cuda/bin/nvcc
+
 # ---- 8) offline serving defaults + build-time sanity check (no GPU needed) --
 # SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK: mars sglang-kernel 0.4.4 / flashinfer
 #   0.2.6 are below upstream minimums (0.4.9 / 0.7.2); the mars port guards
 #   all vendor paths, so the upstream version gate is skipped (official escape
 #   hatch). HTCC_TOOLCHAIN_PROGRAM_TIMEOUT: shared/busy GPUs make htcc GPU
 #   probing hang; cap it (standard shared-machine setting).
+# SGLANG_GDN_CHUNK_H_NUM_STAGES=1: the GDN (gated delta net / linear attn)
+#   chunk kernel `chunk_gated_delta_rule_fwd_kernel_h_blockdim64` needs
+#   69632B shared memory at the default num_stages=2, exceeding the Mars X201
+#   65536B hard limit (no opt-in beyond 64KB). num_stages=1 halves the
+#   pipeline buffers (~38KB) and fits; functional, slightly lower GDN perf.
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
     SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1 \
     HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3 \
+    SGLANG_GDN_CHUNK_H_NUM_STAGES=1 \
     LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib:/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib
 
 RUN python -c "import torch; print('torch', torch.__version__)" && \
@@ -148,11 +162,15 @@ print('transformers', version('transformers')); \
 print('hcoplib', version('hcoplib'))"
 
 # Deploy example (mount weights + GPUs):
-#   mars notes: --attention-backend triton (flashinfer backend needs the
-#   newer upstream API; mars path = triton-mars kernels) and
-#   --disable-cuda-graph (graph capture unsupported on mars).
+#   mars notes (all three flags validated together, 2026-12-20 e2e):
+#     --attention-backend triton   flashinfer backend needs the newer upstream
+#                                  API; mars path = triton-mars kernels
+#     --disable-cuda-graph         graph capture unsupported on mars
+#     --skip-server-warmup         avoids the startup warmup dummy request
+#                                  (ringbuf-creation hiccups observed on a busy
+#                                  shared host; first real request pays JIT)
 #   docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
 #     --shm-size=16g -v /path/model:/models/m -p 30000:30000 <image> \
 #     python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code \
-#       --attention-backend triton --disable-cuda-graph
+#       --attention-backend triton --disable-cuda-graph --skip-server-warmup
 CMD ["bash"]

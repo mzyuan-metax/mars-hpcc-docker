@@ -101,7 +101,21 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
   不依赖这些特性；
 - **attention backend 必须 triton**：flashinfer attention backend 不可用
   （同上，API 缺口）；
-- **生成 e2e 待补**（2026-12-20）：镜像内容已验证（导入/兼容层/模型加载/
-  KV 分配 662k tokens），但真卡生成 e2e 被宿主机驱动层 ringbuf 创建超时
-  （`HTCD ... create ringbuf failed, -110`，dmesg）阻塞——与镜像无关的
-  机器状态问题，需 warm reset/重启后补跑（见 AGENTS.md 踩坑 7）。
+- **GDN 线性注意力**（Qwen3.5/3.8 hybrid SSM）：镜像 ENV
+  `SGLANG_GDN_CHUNK_H_NUM_STAGES=1` 适配 X201 64KB shared memory 上限
+  （默认 num_stages=2 需 68KB 会溢出）；功能正常，GDN 性能略降（见 AGENTS.md 踩坑 9）；
+- **KV-Cache JIT 内核**：`sgl_kernel_jit_kvcache_*` 构建失败时优雅回退非 JIT
+  路径（生成不受影响，见 AGENTS.md 踩坑 11）。
+
+## 生成 e2e 验证记录（2026-12-20，RC201437）
+
+真卡 Qwen3.5-4B（hybrid SSM/GDN），部署 flags：`--attention-backend triton
+--disable-cuda-graph --skip-server-warmup`（镜像 ENV 已含版本门禁跳过 +
+GDN stages + htcc 超时封顶 + cu-bridge nvcc shim）：
+
+- `/generate`：连贯结构化中文答案（finish=length@64tok，e2e 1.6s）；
+- `/v1/chat/completions`（enable_thinking:false）："2"（finish=stop，2tok）。
+
+修复链（详见 AGENTS.md 踩坑 7/9/10）：flashinfer 兼容层 stub → GDN smem
+（stages=1）→ cu-bridge nvcc shim → 宿主机 warm reset（ringbuf -110）→
+skip-server-warmup。

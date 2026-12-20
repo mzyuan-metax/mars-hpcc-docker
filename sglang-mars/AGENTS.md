@@ -32,11 +32,16 @@
   - `SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1`（ENV）：上游要求
     flashinfer≥0.7.2 / sglang-kernel≥0.4.9，mars 栈为 0.2.6/0.4.4——官方
     逃生口跳过版本门禁（移植版已守护全部厂商路径）；
+  - `SGLANG_GDN_CHUNK_H_NUM_STAGES=1`（ENV）：GDN 线性注意力内核 shared
+    memory 适配（见踩坑 9）；
+  - `HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3`（ENV）：共享/繁忙 GPU 上 htcc 探测
+    GPU 会挂起，封顶之（离线构建技能的标准共享机设置）；
   - `--attention-backend triton`（部署参数）：flashinfer attention backend
     需要新 API；mars 正确路径 = triton-mars kernel（0.5.14 验证线同款）；
   - `--disable-cuda-graph`（部署参数）：mars 不支持 graph capture；
-  - `HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3`（ENV）：共享/繁忙 GPU 上 htcc 探测
-    GPU 会挂起，封顶之（离线构建技能的标准共享机设置）。
+  - `--skip-server-warmup`（部署参数）：跳过启动预热 dummy 请求（繁忙共享
+    宿主机上预热阶段观察到 ringbuf 创建抖动；首个真实请求承担 JIT 编译）。
+  以上三 flag 组合于 2026-12-20 真卡 e2e 验证（/generate + /v1/chat/completions）。
 - **工具链层必留**：sglang 重度使用 triton-mars（运行时 JIT 编译 host C 模块
   + kernel），与 vllm 同理需要 gcc（见 vllm-mars 踩坑 11）。
 - **构建时验证不含 GPU**：`import torch` + metadata 版本检查（零 GPU 风险）；
@@ -77,8 +82,10 @@
      （sgl_diffusion/hcoplib pytest）运行时超时——队列创建对负载敏感；
    - **强杀 GPU 进程会留下残留状态**，加剧后续 ringbuf 创建失败
      （见 llamacpp AGENTS 同款教训）；验证脚本务必自然超时/正常退出。
-   结论：超出用户态可修范围，需驱动复位/重启机器（用户决策）；镜像内容
-   本身无错（导入/模型加载/KV 全验证过）。
+   结论与处置：`ht-smi -r -y -i <gpu>` warm reset（用户授权，双卡空闲时执行）
+   + 下述踩坑 9/10 修复 + `--skip-server-warmup` 后，生成 e2e 通过（/generate
+   + /v1/chat/completions）。ringbuf 超时对负载/进程残留敏感——验证前确认
+   GPU 空闲、勿中途强杀 GPU 进程；镜像内容本身无错（导入/模型加载/KV 全验证过）。
 8. **compat 生成器的两个实现坑**（已修，留档）：
    - `.py`→包转换必须重写被转模块的相对导入（`.xxx`→`..xxx`）——否则
      模块自身的 `from .api_logging import ...` 在转换后指向错误位置；
@@ -88,8 +95,33 @@
    - flashinfer/__init__.py 追加块有 marker，重跑生成器前先 force-reinstall
      flashinfer 恢复原始文件（pip uninstall 只删 RECORD 内文件，stub 文件
      会存活——顶层符号块则必须重置 __init__.py）。
+9. **GDN 线性注意力内核 shared memory 超限（Qwen3.5/3.8 hybrid SSM 必备修复）**：
+   Qwen3.5/3.8 是 hybrid SSM 模型，GDN（gated delta net）路径调用 sglang 自带
+   triton FLA 内核 `chunk_gated_delta_rule_fwd_kernel_h_blockdim64`——默认
+   `num_stages=2` 需 **69632B shared memory，超 Mars X201 硬限 65536B**
+   （`shared_memory_per_block_optin` 也是 65536，无 opt-in 余量）→
+   `triton.runtime.errors.OutOfResources`，调度器崩溃。修复：ENV
+   `SGLANG_GDN_CHUNK_H_NUM_STAGES=1`（流水线缓冲减半 ~38KB，功能正常、
+   GDN 性能略降）。该内核配置有 env 旋钮（`SGLANG_GDN_CHUNK_H_BV/NUM_WARPS/
+   NUM_STAGES`，chunk_delta_h.py）。**vllm-mars 无此问题**（其 Qwen3.5 GDN 走
+   hcoplib 原生算子，非 triton FLA）；fla 0.5.0 移植线（flash-linear-attention-mars）
+   的纯 Triton 路径曾在 X201 验证过——sglang 自带副本的该 variant 配置未对齐
+   X201 smem 限制。
+10. **sglang-kernel JIT 需 cu-bridge nvcc shim**：sglang-kernel 的部分算子
+    （`sgl_kernel_jit_*`，如 clamp_position）运行时经 `<CUDA_HOME>/bin/nvcc`
+    JIT 编译（toolchain.py `device_compiler_path()` 对 mars 无特例，恒返回
+    nvcc）。mars 无 NVIDIA nvcc → 镜像内放 `cu-bridge-nvcc.sh` shim 到
+    `/usr/local/cuda/bin/nvcc`（设 HPCC_PATH/CUCC_PATH/HPCC_CLANG_PATH/CUDA_PATH
+    后 `exec cucc "$@"`；cucc 随 SDK 装在 `/opt/hpcc/tools/cu-bridge/bin/`，
+    nvcc-flag 兼容、目标 htcc）。与离线构建的 fa-cudir/vllm-build cuda-toolkit
+    nvcc 同模式。**无 shim 时首个触发 JIT 的请求会 `Failed to build JIT module`
+    崩溃调度器**。
+11. **KV-Cache JIT 内核构建失败（优雅回退，待查）**：`sgl_kernel_jit_kvcache_
+    2048_2048_128_false` 构建失败（shim 在位时仍失败，原因待查）→ sglang
+    回退非 JIT KV-cache 路径，**生成正常**（e2e 验证）。不阻塞发布；后续可查
+    其构建错误（JIT cache 目录 `/root/.cache/sglang/jit/sm80/`）。
 
-## 3. 组件版本矩阵（sglang 1.0.0 线，2026-12-20）
+## 3. 组件版本矩阵（sglang 0.5.23 线，2026-12-20）
 
 | 组件 | 版本 | 备注 |
 |------|------|------|
@@ -98,11 +130,11 @@
 | Mars 驱动 | 3.100.2 | umd |
 | torch | 2.13.0+mars3.10.2.6 | cp312 |
 | triton | 3.6.0+mars3.10.2.6torch2.13 | cp312 |
-| sglang | 1.0.0+mars3.10.2.6 | py3-none-any（纯 Python） |
+| sglang | 0.5.23+mars3.10.2.6 | py3-none-any（纯 Python） |
 | sglang-kernel | 0.4.4+mars3.10.2.6.torch2.13.0 | py3-none-any（API 层；venv 重打包） |
 | hcoplib | 0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13 | 算子底座（sgl_kernel 命名空间） |
 | flashinfer | 0.2.6+mars3.10.2.6torch2.13 | try/except 守护 |
-| transformers | 5.19.0 | 1.0.0 线 pin（与 vllm-mars 0.35 线 5.25.1 互斥） |
+| transformers | 5.19.0 | 0.5.23 线 pin（与 vllm-mars 0.35 线 5.25.1 互斥） |
 | xgrammar | 0.2.7 | — |
 | torchao | 0.9.0 | — |
 | numpy | 1.26.4 | 覆盖 conda 自带版本（venv 实证） |
@@ -115,3 +147,4 @@
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ sgl_kernel wheel 重打包缺模块目录（踩坑 5） | 构建时验证过但 `import sgl_kernel` 失败 | 未推送，镜像已删 |
 | 2026-12-20 | `1.0.mars3.10.2.6-...-RC201019`（作废） | 1.0.0 线（用户改选 0.5.23） | 1.0.0 flashinfer 依赖面过大（58 模块/197 处） | 未推送，镜像已删 |
 | 2026-12-20 | `0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201241` | ✅ 构建成功（0.5.23 线 + flashinfer 兼容层 39 模块 stub + 28 顶层符号 stub + ENV flags） | ✅ 构建时验证（import torch/sglang/版本）；✅ 容器探针（STUBS_AND_BACKEND_OK：顶层 stub + flashinfer_backend 可导入）；✅ 真卡模型加载+KV 分配（run7/8/9/11/12，Qwen3.5-4B，662k tokens）；⚠️ 生成 e2e 被驱动层 ringbuf -110 阻塞（踩坑 7，待驱动复位/重启后补跑） | 待推送（e2e 门禁待补） |
+| 2026-12-20 | `0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | ✅ 构建成功（RC201241 + cu-bridge nvcc shim + GDN stages=1 ENV） | ✅ 构建时验证 + 容器探针 + **生成 e2e 通过**：Qwen3.5-4B 真卡，/generate 连贯结构化答案（finish=length@64tok，1.6s）+ /v1/chat/completions（enable_thinking:false）"2"（finish=stop，2tok）；KV-Cache JIT 优雅回退（踩坑 11，不影响生成） | 推送中 |
