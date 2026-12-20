@@ -1,112 +1,85 @@
 # mars-hpcc-docker
 
-Mars HTHPCC（沐曦 Mars GPU，X201 等）AI 推理/训练镜像的构建与发布仓库。
-每个需要创建发布的镜像一个目录，目录内包含该镜像的 Dockerfile、构建脚本、
-组件清单与运维规范（README.md + AGENTS.md）。
+## 概述
 
-## AI 框架与镜像状态
+Mars HTHPCC AI 推理镜像的构建与发布仓库。每个需要创建发布的镜像一个目录，目录内包含该镜像的 Dockerfile、构建脚本、组件清单与运维规范（README.md + AGENTS.md）。所有镜像均在 air-gapped 构建机（Mars GPU 真机）上离线构建，再导出并按命名规范推送镜像仓库。
 
-> 镜像仓库：`registry.cn-shanghai.aliyuncs.com`（命名空间 `insi-tech`；
-> VPC 内网 `registry-vpc.cn-shanghai.aliyuncs.com`）。
+> 本仓库为自研镜像构建仓库（非单一上游项目移植）；镜像面向 Mars HTHPCC 栈（SDK `hpcc3.10.2.6`）。
+> 各镜像版本线与完整镜像地址见下方「Release 情况」及 [AGENTS.md](AGENTS.md)。
+
+## 特性
+
+**支持镜像**：
+
+- `vllm-mars` — vLLM 推理镜像（host vllm + vllm_mars + hcoplib + torch-mars）
+- `vllm-omni-mars` — 多模态 Omni 镜像（vllm-mars 基座 + vllm_omni 栈，支持 t2i diffusion 生成）
+- `sglang-mars` — SGLang 推理镜像（sglang + flashinfer 兼容层 + cu-bridge 运行时 JIT）
+- `llamacpp-mars` — llama.cpp 镜像（原生 C++ 栈，无 python/torch 依赖）
+
+**不支持 / 已知限制**：
+
+- `sglang-omni-mars`（omni/语音/TTS 多阶段运行时）— 搁置（需 sglang 1.0.0 基座与多项依赖版本缺口解决，见 [AGENTS.md](AGENTS.md)）
+- 镜像内仅用户态驱动；宿主机必须已装配套 Mars 内核驱动
+- sglang 镜像需特定部署 flags（`--attention-backend triton --disable-cuda-graph --skip-server-warmup`）
+
+**镜像能力与验证**：
+
+| 镜像 | 定位 | 真卡验证 |
+|---|---|---|
+| vllm-mars | vLLM LLM 推理 | Qwen3.5-4B 生成 e2e |
+| vllm-omni-mars | 多模态 + diffusion 生成 | MiniMax-H3-Image t2i e2e |
+| sglang-mars | SGLang LLM 推理 | Qwen3.5-4B /generate + /v1/chat/completions e2e |
+| llamacpp-mars | 原生 C++ 推理 | Qwen3.5-2B GGUF 推理 e2e |
+
+## 编译
+
+前置条件：air-gapped 构建机（Mars GPU 真机）+ 离线物料（驱动/SDK 安装包、预编译 wheel、conda Python 环境、基础镜像离线包）；完整物料清单与真机注意事项见 [AGENTS.md](AGENTS.md)。
+
+```bash
+cd <镜像目录>   # vllm-mars / vllm-omni-mars / sglang-mars / llamacpp-mars
+bash build.sh   # 产出 registry.cn-shanghai.aliyuncs.com/insi-tech/<框架>:<tag>
+```
+
+完整构建环境、物料与构建流程见 [AGENTS.md](AGENTS.md)。
+
+## 验证
+
+```bash
+# GPU 冒烟（设备节点版；Mars 平台不用 --gpus）
+docker run --rm --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g <镜像> python -c "
+import torch; assert torch.cuda.is_available()
+x = torch.randn(256,256,device='cuda'); print(float((x@x).sum()))"
+```
+
+测试条件：Mars GPU 真机；各镜像专属门禁（导入探针 + 生成 e2e）与逐项验证数据见 [AGENTS.md](AGENTS.md) 及各镜像目录 AGENTS.md。
+
+## 运行
+
+```bash
+docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --shm-size=16g -v /path/model:/models/m -p <端口>:<端口> <镜像> <启动命令>
+```
+
+- Demo 案例：见各镜像目录 README（sglang：`launch_server` + `/generate`；vllm-omni：diffusion t2i；llamacpp：`llama-cli`/`llama-server`）
+- 模型：Qwen3.5-4B（sglang/vllm 验证）、Qwen3.5-2B GGUF（llamacpp 验证）、MiniMax-H3-Image（omni diffusion 验证）
+- sglang 部署 flags 见其 README（`--attention-backend triton --disable-cuda-graph --skip-server-warmup`）
+
+## Release 情况
+
+各镜像按 RC tag（日时分）发布。完整镜像地址（可直接复制）：
 
 | AI 框架 | 版本 | 镜像名称 | 状态 |
 |---------|------|----------|------|
 | vLLM | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | 已发布 |
 | vLLM-Omni（多模态） | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | 已发布 |
-| SGLang | 0.5.23 | `registry.cn-shanghai.aliyuncs.com/insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | 构建中 |
+| SGLang | 0.5.23 | `registry.cn-shanghai.aliyuncs.com/insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | 已发布 |
 | llama.cpp | 1.2.0 | `registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015` | 已发布 |
 
-> 全部镜像基于 HPCC SDK 3.10.2.6 / Mars 驱动 3.100.2 / ubuntu22.04-amd64。
-> llama.cpp 为原生 C++ 栈，tag 省略 torch/python 字段（见下方 tag 规则）。
-> 详细验证记录与踩坑见各镜像目录 AGENTS.md 及根 AGENTS.md 发布台账。
+许可与引用：镜像基于各上游开源项目构建（许可见各镜像目录）；构建仓库的命名与发布约定见 [AGENTS.md](AGENTS.md)。
 
-## 仓库结构
+## Disclaimer / 免责声明
 
-```
-mars-hpcc-docker/
-├── README.md                  # 本文件：总体规则与规范
-├── AGENTS.md                  # Agent/运维操作手册（构建环境、物料、流程、踩坑）
-├── tools/                     # 辅助工具（离线 deb 抓取、requirements 生成等）
-├── vllm-mars/                 # vLLM 推理镜像（host vllm + vllm_mars + hcoplib + torch-mars）
-├── vllm-omni-mars/            # 多模态 Omni 镜像（基于 vllm-mars 镜像叠加 vllm_omni 栈）
-├── sglang-mars/               # SGLang 推理镜像（sglang 0.5.23 + flashinfer 兼容层）
-└── llamacpp-mars/             # llama.cpp 镜像（原生 C++ 栈，无 python/torch）
-```
+本仓库代码基于上游开源项目适配修改，仅供研究测试使用。运行产生的任何系统异常、GPU 硬件损坏、数据丢失等风险，均由使用者自行承担，仓库维护者不承担相关责任。使用即表示同意本声明。联系邮箱：labelnet@foxmail.com。
 
-## 镜像仓库与命名空间
-
-| 项 | 值 |
-|----|----|
-| 镜像地址（公网） | `registry.cn-shanghai.aliyuncs.com` |
-| 镜像地址（VPC 内网） | `registry-vpc.cn-shanghai.aliyuncs.com` |
-| 命名空间 | `insi-tech` |
-
-## 框架名称（仓库名）
-
-`vllm-mars`、`vllm-omni-mars`、`sglang-mars`、`llamacpp-mars` 等。
-命名规则：`<AI框架名>-mars`（Mars HTHPCC 栈移植版）。
-
-## 镜像 tag 规则
-
-```
-[AI框架版本(含SDK版本)]-torch版本-python版本-镜像操作系统-操作系统架构-RC日时分
-```
-
-示例：
-
-```
-registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192140
-```
-
-字段说明：
-
-| 字段 | 说明 | 示例 |
-|------|------|------|
-| AI框架版本(含SDK版本) | 框架版本 + git sha + HPCC SDK 版本 | `0.35.g17de166.hpcc3.10.2.6`（wheel 本地版本 `0.35.0+g17de166.hpcc3.10.2.6` 的 tag 安全渲染，见下方注意事项 1） |
-| torch版本 | `torch<主.次>` | `torch2.13`、`torch2.10`、`torch2.6` |
-| python版本 | `py<主><次>` | `py312`、`py310`、`py38` |
-| 镜像操作系统-操作系统架构 | 见下表 | `ubuntu22.04-amd64` |
-| RC日时分 | `RC` + 日时分（DDHHMM），标识非官方构建版本 | `RC192140`（12月19日 21:40） |
-
-> **原生 C++ 框架（如 llama.cpp）省略 torch/python 字段**：不依赖即不声明，
-> tag 为 `[框架版本(含SDK)]-镜像操作系统-架构-RC日时分`（例
-> `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`）。
-
-操作系统-操作系统架构合法组合（示例，可扩展）：
-
-- `ubuntu22.04-amd64`
-- `ubuntu24.04-amd64`
-- `kylinv10-arm64`
-- `kylinv11-amd64`
-- `kylinv11-arm64`
-
-## 注意事项（硬性规则）
-
-1. **Docker/OCI tag 不允许 `+` 字符**。wheel 文件名中的本地版本分隔符 `+`
-   （如 `0.35.0+g17de166`）在镜像 tag 中一律渲染为 `.`
-   （`0.35.g17de166`）。原始 `+` 形式仅用于 wheel/pip 版本，不得用于镜像 tag。
-2. **AI 框架版本必须含 SDK 版本**（如 `hpcc3.10.2.6`）；框架 wheel 若无 SDK
-   版本标识，必须重新编译后才能发布镜像。
-3. **镜像 tag 必须带 `RC日时分` 标识**，与官方发布镜像区别，代表非官方版本。
-   同一框架同一天多次构建，RC 时分不同即不同 tag。
-4. 派生镜像（如 `vllm-omni-mars` 基于 `vllm-mars`）的 tag 前缀与基础镜像
-   保持一致（框架版本/SDK/torch/python/OS/架构相同），仅框架名与 RC 时分不同。
-5. 镜像内组件（torch/triton/hcoplib/vllm/vllm_mars/transformers 等）版本必须
-   与 tag 声明一致；组件升级时同步升 tag，不得复用旧 tag。
-6. 推送前必须通过各镜像目录 README 中定义的验证门禁（导入探针 + GPU 冒烟 +
-   生成 e2e，按镜像而定）。
-
-## 构建方式概述
-
-所有镜像均为**离线构建**：构建机（真机，air-gapped）上以基础镜像 + 本地物料
-（驱动/SDK 安装包、预编译 wheel、conda Python 环境）逐层安装，全程不联网。
-基础镜像 `ubuntu:22.04` 等需以 `docker save` 离线包形式预先上传到构建机
-`docker load` 后使用。具体物料清单与步骤见各镜像目录及根 `AGENTS.md`。
-
-## 发布流程概述
-
-1. 构建机完成构建 + 验证门禁；
-2. `docker save` 导出镜像离线包，传回有外网的发布机；
-3. 发布机用 crane（或 docker）按上述命名规则打 tag 并推送到
-   `registry.cn-shanghai.aliyuncs.com/insi-tech/<框架名>`；
-4. 在仓库台账（各镜像 AGENTS.md 的发布记录表）登记：tag、组件版本、验证结果、日期。
+The code in this repository is adapted from upstream open-source projects for research and testing only. Users shall bear all risks including system exceptions, GPU hardware damage, data loss, etc. The maintainers are not liable for any damages. By using this code, you agree to this disclaimer. Contact: labelnet@foxmail.com.

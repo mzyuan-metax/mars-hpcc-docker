@@ -20,6 +20,37 @@ export BH=<构建机地址> BU=<用户>          # ssh 直连
 # 或本地已配置好的 ssh config / 密钥
 ```
 
+### 镜像仓库与命名空间
+
+| 项 | 值 |
+|----|----|
+| 镜像地址（公网） | `registry.cn-shanghai.aliyuncs.com` |
+| 镜像地址（VPC 内网） | `registry-vpc.cn-shanghai.aliyuncs.com` |
+| 命名空间 | `insi-tech` |
+
+完整镜像地址 = `<镜像地址>/<命名空间>/<框架名>:<tag>`。推送流程与 crane 用法见 §5，
+验证门禁见 §4，tag 命名规则见 §6「命名/发布」。
+
+### 框架名称（仓库名）
+
+`vllm-mars`、`vllm-omni-mars`、`sglang-mars`、`llamacpp-mars` 等。
+命名规则：`<AI框架名>-mars`（Mars HTHPCC 栈移植版）。
+
+### 仓库结构
+
+```
+mars-hpcc-docker/
+├── README.md                  # 仓库入口（七节规范）
+├── AGENTS.md                  # 本文件：运维手册（约束/条件/过程/踩坑/台账）
+├── tools/                     # 辅助工具（离线 deb 抓取、requirements 生成、flashinfer 兼容层生成器等）
+├── vllm-mars/                 # vLLM 推理镜像
+├── vllm-omni-mars/            # 多模态 Omni 镜像（基于 vllm-mars 派生）
+├── sglang-mars/               # SGLang 推理镜像
+└── llamacpp-mars/             # llama.cpp 镜像（原生 C++ 栈）
+```
+
+每个镜像目录：`Dockerfile` + `build.sh` + `README.md`（镜像专属）+ `AGENTS.md`（镜像专属踩坑/发布台账）。
+
 ## 2. 物料清单（构建机侧）
 
 所有大体积物料放在构建机本地目录（默认 `/mnt/data1/pkgs` 与
@@ -101,7 +132,7 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
 ```
 
 注意：
-- crane 推送前确认 tag 字符合法（无 `+`，见根 README 注意事项 1）；
+- crane 推送前确认 tag 字符合法（无 `+`，见 §6「命名/发布」规则 9）；
 - ACR 凭据目录示例：`{"auths":{"registry.cn-shanghai.aliyuncs.com":{"auth":"<base64 user:pass>"}}}`；
 - 推送大镜像耗时长（数十 GB 级），用 nohup/后台任务并轮询日志；
 - 推送后用 `crane ls <registry>/<ns>/<框架>` 确认 tag 存在。
@@ -142,15 +173,49 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
    sympy/networkx/jinja2/filelock/fsspec 等；已装同版本会被 pip 跳过）。
 
 ### 命名/发布
-9. **tag 禁 `+`**：wheel 本地版本 `+` → tag 中渲染为 `.`（Docker/OCI 语法）。
-10. **RC 日时分**格式 `RC$(date +%d%H%M)`，例 `RC192140` = 12月19日 21:40。
-11. 派生镜像 tag 前缀与基础镜像一致（见根 README 注意事项 4）。
+
+**镜像 tag 方案**：
+
+```
+[AI框架版本(含SDK版本)]-torch版本-python版本-镜像操作系统-操作系统架构-RC日时分
+```
+
+示例：`registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192140`
+
+| 字段 | 说明 | 示例 |
+|------|------|------|
+| AI框架版本(含SDK版本) | 框架版本 + git sha + HPCC SDK 版本 | `0.35.g17de166.hpcc3.10.2.6` |
+| torch版本 | `torch<主.次>` | `torch2.13`、`torch2.10` |
+| python版本 | `py<主><次>` | `py312`、`py310` |
+| 镜像操作系统-操作系统架构 | 见下方合法组合 | `ubuntu22.04-amd64` |
+| RC日时分 | `RC` + 日时分（DDHHMM），标识非官方构建版本 | `RC192140`（12月19日 21:40） |
+
+操作系统-操作系统架构合法组合（示例，可扩展）：`ubuntu22.04-amd64`、`ubuntu24.04-amd64`、
+`kylinv10-arm64`、`kylinv11-amd64`、`kylinv11-arm64`。
+
+> **原生 C++ 框架（如 llama.cpp）省略 torch/python 字段**：不依赖即不声明，tag 为
+> `[框架版本(含SDK)]-镜像操作系统-架构-RC日时分`（例 `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`）。
+
+**硬性规则**：
+
+9. **tag 禁 `+`**：wheel 本地版本 `+` → tag 中渲染为 `.`（Docker/OCI 语法）。原始 `+`
+   形式仅用于 wheel/pip 版本，不得用于镜像 tag。
+10. **AI 框架版本必须含 SDK 版本**（如 `hpcc3.10.2.6`）；框架 wheel 若无 SDK 版本标识，
+    必须重新编译后才能发布镜像。
+11. **镜像 tag 必须带 `RC日时分`**（`RC$(date +%d%H%M)`，例 `RC192140` = 12月19日 21:40），
+    与官方发布镜像区别；同一框架同一天多次构建，RC 时分不同即不同 tag。
+12. **派生镜像 tag 前缀与基础镜像一致**（框架版本/SDK/torch/python/OS/架构相同），
+    仅框架名与 RC 时分不同。
+13. **镜像内组件（torch/triton/hcoplib/vllm/vllm_mars/transformers 等）版本必须与 tag
+    声明一致**；组件升级时同步升 tag，不得复用旧 tag。
+14. **推送前必须通过各镜像目录 README 定义的验证门禁**（导入探针 + GPU 冒烟 + 生成 e2e，
+    按镜像而定；见 §4）。
 
 ### 真机环境
-12. 构建机磁盘：单镜像展开后 ~60GB（SDK 12GB + torch/vllm 层 ~19GB + 基础），
+15. 构建机磁盘：单镜像展开后 ~60GB（SDK 12GB + torch/vllm 层 ~19GB + 基础），
     构建前 `df` 确认 ≥150GB 可用；构建失败残留用 `docker system prune` 清理。
-13. 构建机 docker data-root 在独立数据盘（`/mnt/data2/docker`），容量单独确认。
-14. 长构建用 `nohup setsid ... &` detach + 日志轮询（ssh 会话断开不影响构建）。
+16. 构建机 docker data-root 在独立数据盘（`/mnt/data2/docker`），容量单独确认。
+17. 长构建用 `nohup setsid ... &` detach + 日志轮询（ssh 会话断开不影响构建）。
 
 ## 7. 发布记录台账
 
