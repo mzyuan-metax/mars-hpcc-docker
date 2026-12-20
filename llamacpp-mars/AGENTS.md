@@ -55,13 +55,17 @@
 
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
-| 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像待删 |
-| 2026-12-20 | `1.2.0.hpcc3.10.2.6-notorch-nopy-ubuntu22.04-amd64-RC201015` | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | 构建时 `llama-cli --version` ✓；test-backend-ops/推理 e2e 跑批中 | 待推送 |
+| 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
+| 2026-12-20 | `1.2.0.hpcc3.10.2.6-notorch-nopy-ubuntu22.04-amd64-RC201015` | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（digest sha256:9726c8be...，2026-12-20 11:20） |
 
 ## 5. 镜像验证记录（2026-12-20）
 
 - 构建时 sanity：`llama-cli --version` → `version: 1.2.0 (build 0, commit unknown)` ✓
-- test-backend-ops -b HPCC0 -b CPU：结果见台账更新（基线 28015/28015）
-- Qwen3.5-2B-Q4_K_M 容器内推理：结果见台账更新
+- test-backend-ops -b HPCC0 -b CPU：**2/2 backends passed，28017 ops OK**（TBO_EXIT=0）
+- Qwen3.5-2B-Q4_K_M 容器内推理（-ngl 99，单卡）：**INFER_EXIT=0**，
+  Prompt 340.1 t/s / Generation 82.3 t/s
 - 共享真机注意：其他并行负载在跑时 htkw 队列创建会超时重试（机器争用，
   非镜像问题）；验证前 `ht-smi` 看进程表。
+- **GPU 进程勿中途 kill**：timeout/强杀 GPU 进程会留下队列/上下文残留状态，
+   subsequent 该卡上的队列创建（含简单 torch.cuda.Stream()）会 htkw 超时忙重试；
+  kill 掉卡住的进程后可恢复。验证脚本用自然超时/正常退出。
