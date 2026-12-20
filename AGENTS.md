@@ -188,7 +188,7 @@ DOCKER_CONFIG=<凭据目录> crane push image.tar <registry>/<ns>/<框架>:<tag>
 | torch版本 | `torch<主.次>` | `torch2.13`、`torch2.10` |
 | python版本 | `py<主><次>` | `py312`、`py310` |
 | 镜像操作系统-操作系统架构 | 见下方合法组合 | `ubuntu22.04-amd64` |
-| RC日时分 | `RC` + 日时分（DDHHMM），标识非官方构建版本 | `RC192140`（12月19日 21:40） |
+| RC日时分 | `RC` + 日时分（DDHHMM），**非官方镜像标识** | `RC192140`（12月19日 21:40） |
 
 操作系统-操作系统架构合法组合（示例，可扩展）：`ubuntu22.04-amd64`、`ubuntu24.04-amd64`、
 `kylinv10-arm64`、`kylinv11-amd64`、`kylinv11-arm64`。
