@@ -134,6 +134,108 @@ def collect_refs(sglang_dir):
     return refs
 
 
+def collect_toplevel_syms(sglang_dir):
+    """Collect symbols imported directly from the flashinfer top level
+    (`from flashinfer import A, B` / multi-line parenthesized form)."""
+    pat1 = re.compile(r"^\s*from flashinfer import ([^\n(]+)$", re.M)
+    pat2 = re.compile(r"^\s*from flashinfer import \(([^)]*)\)", re.M | re.S)
+    syms = set()
+
+    def _add(chunk):
+        for item in chunk.split(","):
+            item = item.strip()
+            if not item or item.startswith("#"):
+                continue
+            name = item.split(" as ")[0].strip()
+            if name and name.isidentifier():
+                syms.add(name)
+
+    for root, dirs, files in os.walk(sglang_dir):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for f in files:
+            if not f.endswith(".py"):
+                continue
+            p = os.path.join(root, f)
+            try:
+                src = open(p, encoding="utf-8", errors="replace").read()
+            except Exception:
+                continue
+            for m in pat1.finditer(src):
+                _add(m.group(1))
+            for m in pat2.finditer(src):
+                _add(m.group(1))
+    return syms
+
+
+_TOPLEVEL_BLOCK_TMPL = '''
+
+# --- mars compat: top-level symbol stubs (auto-generated) ---
+class _MarsCompatStubMeta(type):
+    def __call__(cls, *args, **kwargs):
+        if len(args) == 1 and callable(args[0]) and not kwargs:
+            return args[0]
+        if not args:
+            return lambda f: f
+        raise NotImplementedError(
+            "flashinfer." + cls.__stub_dotted__
+            + " is not available on the mars flashinfer stack"
+        )
+
+    def __getattr__(cls, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _mars_compat_make_stub(cls.__stub_dotted__ + "." + name)
+
+
+_mars_compat_cache = {}
+
+
+def _mars_compat_make_stub(dotted):
+    cls = _mars_compat_cache.get(dotted)
+    if cls is None:
+        cls = _MarsCompatStubMeta("Stub[" + dotted + "]", (), {"__stub_dotted__": dotted})
+        _mars_compat_cache[dotted] = cls
+    return cls
+
+
+SYMS
+'''
+
+
+def patch_toplevel_stubs(fi_dir, sglang_dir, dry_run):
+    """Append stub definitions for top-level flashinfer symbols that sglang
+    imports but the installed flashinfer lacks. Idempotent (marker check)."""
+    try:
+        import flashinfer
+    except Exception as e:
+        print("cannot import flashinfer: %s" % e, flush=True)
+        return 0
+    syms = collect_toplevel_syms(sglang_dir)
+    missing = sorted(s for s in syms
+                     if not s.startswith("__") and not hasattr(flashinfer, s))
+    if not missing:
+        print("toplevel: no missing symbols", flush=True)
+        return 0
+    init_py = os.path.join(fi_dir, "__init__.py")
+    src = open(init_py, encoding="utf-8").read()
+    marker = "# --- mars compat: top-level symbol stubs (auto-generated) ---"
+    if marker in src:
+        print("toplevel: stub block already present", flush=True)
+        return 0
+    if dry_run:
+        print("[dry] append toplevel stubs for %d symbols: %s"
+              % (len(missing), ", ".join(missing[:12])), flush=True)
+        return len(missing)
+    assigns = "\n".join(
+        '%s = _mars_compat_make_stub("flashinfer.%s")' % (s, s) for s in missing
+    )
+    block = _TOPLEVEL_BLOCK_TMPL.replace("SYMS", assigns)
+    with open(init_py, "a", encoding="utf-8") as f:
+        f.write(block)
+    print("toplevel: appended stubs for %d symbols" % len(missing), flush=True)
+    return len(missing)
+
+
 def resolves(fi_dir, dotted):
     parts = dotted.split(".")
     assert parts[0] == "flashinfer"
@@ -264,6 +366,9 @@ def main():
             f.write(_STUB_BODY.replace("MODNAME", dotted))
         created += 1
         print("[stub] " + dotted, flush=True)
+
+    # top-level symbol stubs (from flashinfer import X)
+    patch_toplevel_stubs(fi, sg, args.dry_run)
 
     print("DONE created=%d dry_run=%s" % (created, args.dry_run), flush=True)
     return 0

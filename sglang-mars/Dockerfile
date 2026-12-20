@@ -9,7 +9,9 @@
 #   + Mars GPU driver     (userspace "umd" mode; kernel driver stays on host)
 #   + HPCC SDK            (htgpu_llvm + userspace driver + tools -> /opt/hpcc)
 #   + pytorch-mars 2.13   (compiled wheel, + triton-mars 3.6 + pyhtsml)
-#   + sglang 1.0.0 + sglang-kernel + hcoplib + flashinfer + runtime closure
+#   + sglang 0.5.23 + sglang-kernel + hcoplib + flashinfer + runtime closure
+#   + flashinfer mars-compat stubs (sglang 0.5.x refs newer flashinfer API
+#     than the mars 0.2.6 build provides; generated at build time)
 #
 # Skeleton layers (steps 1-5) are byte-identical to vllm-mars/Dockerfile so
 # BuildKit can reuse cached layers when building on the same machine.
@@ -25,7 +27,7 @@ ARG HPCC_SDK_VERSION=3.10.2.6
 ARG MARS_DRIVER_VERSION=3.100.2
 ARG TORCH_VERSION=2.13.0+mars3.10.2.6
 ARG TRITON_VERSION=3.6.0+mars3.10.2.6torch2.13
-ARG SGLANG_VERSION=1.0.0+mars3.10.2.6
+ARG SGLANG_VERSION=0.5.23+mars3.10.2.6
 ARG SGLANG_KERNEL_VERSION=0.4.4+mars3.10.2.6.torch2.13.0
 ARG HCOP_LIB_VERSION=0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13
 
@@ -101,12 +103,21 @@ RUN --mount=type=bind,src=${WHEELS_DIR},dst=/mnt/wheels,ro \
     fi
 
 # ---- 6) sglang stack: sglang + sglang-kernel + hcoplib + flashinfer + closure ----
-# requirements-sglang.txt = exact diff of the real-machine-verified sglang-venv
-# (sglang 1.0.0 line) against the torch/triton base (142 pins).
+# requirements-sglang.txt = closure pins validated on the real machine
+# (sglang 0.5.23 line; base = torch/triton skeleton above).
 COPY requirements-sglang.txt /tmp/requirements-sglang.txt
 ARG SGLANG_WHEELS_DIR=sglang-wheels-stage
 RUN --mount=type=bind,src=${SGLANG_WHEELS_DIR},dst=/mnt/wheels,ro \
     pip install --no-index --find-links /mnt/wheels --no-deps -r /tmp/requirements-sglang.txt
+
+# ---- 6.5) flashinfer mars-compat stubs ---------------------------------------
+# sglang 0.5.x eagerly references flashinfer APIs (submodules + top-level
+# symbols) newer than the mars flashinfer 0.2.6 build provides. The generator
+# creates import-compatible stubs (callable/subclassable/decorator; real
+# usage raises NotImplementedError — those features are unsupported on mars
+# anyway). Runs at build time against the installed flashinfer; idempotent.
+COPY make_flashinfer_mars_compat.py /tmp/make_flashinfer_mars_compat.py
+RUN python3 /tmp/make_flashinfer_mars_compat.py && rm -f /tmp/make_flashinfer_mars_compat.py
 
 # ---- 7) toolchain + media libs ----------------------------------------------
 # triton-mars JIT-compiles host C modules at runtime (sglang kernel paths)
@@ -118,8 +129,15 @@ RUN set -eux; \
     rm -rf /tmp/debs-toolchain
 
 # ---- 8) offline serving defaults + build-time sanity check (no GPU needed) --
+# SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK: mars sglang-kernel 0.4.4 / flashinfer
+#   0.2.6 are below upstream minimums (0.4.9 / 0.7.2); the mars port guards
+#   all vendor paths, so the upstream version gate is skipped (official escape
+#   hatch). HTCC_TOOLCHAIN_PROGRAM_TIMEOUT: shared/busy GPUs make htcc GPU
+#   probing hang; cap it (standard shared-machine setting).
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
+    SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1 \
+    HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3 \
     LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib:/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib
 
 RUN python -c "import torch; print('torch', torch.__version__)" && \
@@ -130,7 +148,11 @@ print('transformers', version('transformers')); \
 print('hcoplib', version('hcoplib'))"
 
 # Deploy example (mount weights + GPUs):
+#   mars notes: --attention-backend triton (flashinfer backend needs the
+#   newer upstream API; mars path = triton-mars kernels) and
+#   --disable-cuda-graph (graph capture unsupported on mars).
 #   docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
 #     --shm-size=16g -v /path/model:/models/m -p 30000:30000 <image> \
-#     python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code
+#     python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code \
+#       --attention-backend triton --disable-cuda-graph
 CMD ["bash"]

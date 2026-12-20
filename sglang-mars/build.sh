@@ -26,7 +26,7 @@ HPCC_SDK_VERSION="${HPCC_SDK_VERSION:-3.10.2.6}"
 MARS_DRIVER_VERSION="${MARS_DRIVER_VERSION:-3.100.2}"
 TORCH_VERSION="${TORCH_VERSION:-2.13.0+mars3.10.2.6}"
 TRITON_VERSION="${TRITON_VERSION:-3.6.0+mars3.10.2.6torch2.13}"
-SGLANG_FULL="${SGLANG_FULL:-1.0.0+mars3.10.2.6}"
+SGLANG_FULL="${SGLANG_FULL:-0.5.23+mars3.10.2.6}"
 SGLANG_KERNEL_VERSION="${SGLANG_KERNEL_VERSION:-0.4.4+mars3.10.2.6.torch2.13.0}"
 HCOP_LIB_VERSION="${HCOP_LIB_VERSION:-0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13}"
 PY_VERSION="${PY_VERSION:-py312}"
@@ -85,6 +85,9 @@ if [ ! -d debs-toolchain ]; then
     cp -a ../vllm-mars/debs-toolchain debs-toolchain
     echo "[stage] debs-toolchain copied from ../vllm-mars/debs-toolchain"
 fi
+
+# flashinfer mars-compat 生成器（单一事实来源 = ../tools/）
+cp -a ../tools/make_flashinfer_mars_compat.py ./make_flashinfer_mars_compat.py
 
 mkdir -p materials wheels sglang-wheels-stage
 echo "[stage] conda/driver/sdk -> materials/ ..."
