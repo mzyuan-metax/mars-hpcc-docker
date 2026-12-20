@@ -4,6 +4,14 @@ vllm-mars/wheels/
 vllm-omni-mars/materials/
 vllm-omni-mars/wheels/
 vllm-omni-mars/omni-wheels/
+sglang-mars/materials/
+sglang-mars/wheels/
+sglang-mars/sglang-wheels-stage/
+sglang-mars/debs/
+sglang-mars/debs-toolchain/
+llamacpp-mars/materials/
+llamacpp-mars/llama-bin/
+llamacpp-mars/debs/
 
 # 构建日志
 build-*.log
