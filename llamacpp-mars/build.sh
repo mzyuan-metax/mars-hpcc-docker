@@ -13,8 +13,8 @@
 #                 libggml*.so，~235MB）
 #   debs       : 自动从 ../vllm-mars/ 暂存（gitignored）
 #
-# tag 说明: llama.cpp 为原生 C++ 栈（无 python/torch），tag 的 torch/python
-# 字段以 notorch/nopy 占位，保持字段结构完整（见 llamacpp-mars/AGENTS.md）。
+# tag 说明: llama.cpp 为原生 C++ 栈（无 python/torch 依赖），tag 直接省略
+# torch/python 字段（不用占位符；见 llamacpp-mars/AGENTS.md）。
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -40,10 +40,11 @@ LLAMA_BIN_DIR="${LLAMA_BIN_DIR:-$HOME/llama-mars/build-cmake/bin}"
 LLAMA_REPO_DIR="${LLAMA_REPO_DIR:-$HOME/llama-mars}"
 
 # --------------------------- 镜像 tag 生成 -----------------------------------
-# 规则: [框架版本(含SDK)]-notorch-nopy-OS-ARCH-RCDDHHMM（'+' → '.'，RC 北京时间）
+# 规则: [框架版本(含SDK)]-OS-ARCH-RCDDHHMM（'+' → '.'，RC 北京时间；
+#       原生栈无 torch/python，省略这两个字段）
 FW_TAG="$(tr '+' '.' <<<"${LLAMA_VERSION}.hpcc${HPCC_SDK_VERSION}")"
 RC_TAG="${RC_TAG:-RC$(TZ=Asia/Shanghai date +%d%H%M)}"
-TAG="${FW_TAG}-notorch-nopy-${OS_TAG}-${ARCH_TAG}-${RC_TAG}"
+TAG="${FW_TAG}-${OS_TAG}-${ARCH_TAG}-${RC_TAG}"
 IMAGE="${REGISTRY}/${NAMESPACE}/${FRAMEWORK}:${TAG}"
 
 # --------------------------- 物料校验 ----------------------------------------

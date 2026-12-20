@@ -26,7 +26,9 @@
   试 `-i umd,tools` 或按 ldd 反推最小 deb 子集直接 dpkg -i，可省 ~8-10GB。
 - **debs 单一事实来源**：复用 `../vllm-mars/debs/`（build.sh 暂存副本，
   gitignored）；llama 镜像不用 debs-toolchain（无 JIT）。
-- **tag 字段扩展**：`notorch-nopy` 占位（原生栈无 python/torch）；框架版本
+- **tag 字段**：原生栈无 python/torch 依赖，tag 直接省略这两个字段
+  （首版 RC201015 曾用 `notorch-nopy` 占位，2026-12-20 按用户要求废弃，
+  真机镜像已重打为 `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`）；框架版本
   = 上游版本 + SDK（`1.2.0.hpcc3.10.2.6`）。仓库 commit 锚点记入下方台账。
 
 ## 2. 本镜像踩坑记录
@@ -56,7 +58,7 @@
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
-| 2026-12-20 | `1.2.0.hpcc3.10.2.6-notorch-nopy-ubuntu22.04-amd64-RC201015` | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（digest sha256:9726c8be...，2026-12-20 11:20） |
+| 2026-12-20 | `1.2.0.hpcc3.10.2.6-notorch-nopy-ubuntu22.04-amd64-RC201015`（首版 tag；后废弃占位符，真机已重打 `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`） | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（digest sha256:9726c8be...，2026-12-20 11:20；ACR 旧 tag 待后续推送时更新） |
 
 ## 5. 镜像验证记录（2026-12-20）
 

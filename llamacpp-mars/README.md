@@ -7,11 +7,12 @@ llama.cpp 1.2.0（GGML_USE_HIP + GGML_USE_HPCC 双宏 shim 移植，Qwen4-35B-A3
 ## 镜像全称（当前版本：llama.cpp 1.2.0）
 
 ```
-registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-notorch-nopy-ubuntu22.04-amd64-RC<DDHHMM>
+registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC<DDHHMM>
 ```
 
 > tag 字段说明：llama.cpp 为原生 C++ 栈（无 python/torch），torch/python 字段
-> 以 `notorch`/`nopy` 占位保持字段结构；框架版本 = 上游版本 + SDK 版本
+> 原生 C++ 栈无 torch/python 依赖，tag 直接省略这两个字段（不用占位符）；
+> 框架版本 = 上游版本 + SDK 版本
 > （`1.2.0.hpcc3.10.2.6`）。完整规则见根 README。
 
 ## 镜像分层（自底向上）
