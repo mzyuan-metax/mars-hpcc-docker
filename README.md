@@ -11,10 +11,10 @@ Mars HTHPCC（沐曦 Mars GPU，X201 等）AI 推理/训练镜像的构建与发
 
 | AI 框架 | 版本 | 镜像名称 | 状态 |
 |---------|------|----------|------|
-| vLLM | 0.35 | `insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 已发布 ACR（生成 e2e 通过） |
-| vLLM-Omni（多模态） | 0.35 | `insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | ✅ 已发布 ACR（diffusion e2e 通过） |
-| SGLang | 0.5.23 | `insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | ✅ 构建 + 生成 e2e 通过（推送暂停，随时可推） |
-| llama.cpp | 1.2.0 | `insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015` | ✅ 已发布 ACR（推理 e2e 通过） |
+| vLLM | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | 已发布 |
+| vLLM-Omni（多模态） | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | 已发布 |
+| SGLang | 0.5.23 | `registry.cn-shanghai.aliyuncs.com/insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | 构建中 |
+| llama.cpp | 1.2.0 | `registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015` | 已发布 |
 
 > 全部镜像基于 HPCC SDK 3.10.2.6 / Mars 驱动 3.100.2 / ubuntu22.04-amd64。
 > llama.cpp 为原生 C++ 栈，tag 省略 torch/python 字段（见下方 tag 规则）。
