@@ -4,6 +4,22 @@ Mars HTHPCC（沐曦 Mars GPU，X201 等）AI 推理/训练镜像的构建与发
 每个需要创建发布的镜像一个目录，目录内包含该镜像的 Dockerfile、构建脚本、
 组件清单与运维规范（README.md + AGENTS.md）。
 
+## AI 框架与镜像状态
+
+> 镜像仓库：`registry.cn-shanghai.aliyuncs.com`（命名空间 `insi-tech`；
+> VPC 内网 `registry-vpc.cn-shanghai.aliyuncs.com`）。
+
+| AI 框架 | 版本 | 镜像名称 | 状态 |
+|---------|------|----------|------|
+| vLLM | 0.35 | `insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 已发布 ACR（生成 e2e 通过） |
+| vLLM-Omni（多模态） | 0.35 | `insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | ✅ 已发布 ACR（diffusion e2e 通过） |
+| SGLang | 0.5.23 | `insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | ✅ 构建 + 生成 e2e 通过（推送暂停，随时可推） |
+| llama.cpp | 1.2.0 | `insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015` | ✅ 已发布 ACR（推理 e2e 通过） |
+
+> 全部镜像基于 HPCC SDK 3.10.2.6 / Mars 驱动 3.100.2 / ubuntu22.04-amd64。
+> llama.cpp 为原生 C++ 栈，tag 省略 torch/python 字段（见下方 tag 规则）。
+> 详细验证记录与踩坑见各镜像目录 AGENTS.md 及根 AGENTS.md 发布台账。
+
 ## 仓库结构
 
 ```
@@ -13,8 +29,8 @@ mars-hpcc-docker/
 ├── tools/                     # 辅助工具（离线 deb 抓取、requirements 生成等）
 ├── vllm-mars/                 # vLLM 推理镜像（host vllm + vllm_mars + hcoplib + torch-mars）
 ├── vllm-omni-mars/            # 多模态 Omni 镜像（基于 vllm-mars 镜像叠加 vllm_omni 栈）
-├── sglang-mars/               # SGLang 推理镜像（规划中）
-└── llamacpp-mars/             # llama.cpp 镜像（规划中）
+├── sglang-mars/               # SGLang 推理镜像（sglang 0.5.23 + flashinfer 兼容层）
+└── llamacpp-mars/             # llama.cpp 镜像（原生 C++ 栈，无 python/torch）
 ```
 
 ## 镜像仓库与命名空间
@@ -51,6 +67,10 @@ registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6
 | python版本 | `py<主><次>` | `py312`、`py310`、`py38` |
 | 镜像操作系统-操作系统架构 | 见下表 | `ubuntu22.04-amd64` |
 | RC日时分 | `RC` + 日时分（DDHHMM），标识非官方构建版本 | `RC192140`（12月19日 21:40） |
+
+> **原生 C++ 框架（如 llama.cpp）省略 torch/python 字段**：不依赖即不声明，
+> tag 为 `[框架版本(含SDK)]-镜像操作系统-架构-RC日时分`（例
+> `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`）。
 
 操作系统-操作系统架构合法组合（示例，可扩展）：
 
