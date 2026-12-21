@@ -83,6 +83,20 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
 4. **omni 生成 e2e**：`/v1/chat/completions` 或 `/v1/audio/speech` 真卡输出
    （需 omni/语音模型；**待补**——构建机暂无 omni 模型，见 AGENTS.md）。
 
+## 基座 e2e 验证记录（2026-12-21，RC210950）
+
+真卡 Qwen3.5-4B（hybrid SSM/GDN），宿主 sglang 1.0.0 部署 flags：
+`--attention-backend triton --disable-decode-cuda-graph --disable-prefill-cuda-graph
+--skip-server-warmup`（镜像 ENV 已含 CC 强制关闭 + GDN stages + 版本门禁跳过 +
+htcc 超时封顶 + cu-bridge nvcc shim）：
+
+- 服务器 fired up：模型加载 4.98s（8.71GB）、KV cache 662676 tokens；
+- `/generate`：连贯结构化中文答案（finish=stop，47 tokens，首请求 22.7s 含
+  triton JIT 服务中编译）；
+- `/v1/chat/completions`（enable_thinking:false）："2"（finish=stop，2 tokens）。
+
+这是 **sglang 1.0.0 线在 Mars 上的首次真卡 e2e 验证**（修复链见 AGENTS.md）。
+
 ## 已知限制
 
 - 容器内仅用户态驱动；宿主机必须已装配套 Mars 内核驱动；

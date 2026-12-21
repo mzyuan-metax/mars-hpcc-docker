@@ -101,6 +101,7 @@
 |------|-----|----------|------|------|
 | 2026-12-20 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC202213` | ✅ 构建成功（32.1GB 磁盘/11GB 内容；sglang 1.0.0 基座 + omni 层 + 兼容层 45 stub） | ✅ 非 GPU 探针全绿（GPU matmul/import sglang+sglang_omni/版本/pynvml-mars/sgl-omni CLI）；❌ 基座 e2e 两处阻塞（CC 探测崩溃→ENV 修复；GPU 争用 ringbuf -110） | ⏸ 任务暂停（用户指示） |
 | 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950` | ✅ 重建（RC202213 + `SGLANG_FORCE_CONFIDENTIAL_COMPUTE=0` ENV + 1.0.0 CLI flag 文档） | ✅ 非 GPU 探针全绿（CC_ENV=0/GDN=1/SKIP=1、版本、pynvml-mars、CLI）；基座 e2e 待 GPU 空闲补跑 | ⏸ 任务暂停（用户指示，2026-12-21） |
+| 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950`（e2e 补跑） | 同镜像（GPU 空闲后验证） | ✅ **基座 e2e 通过**（sglang 1.0.0 线首次真卡验证）：服务器 fired up（模型 4.98s/8.71GB、KV 662676 tokens）；`/generate` 连贯答案（finish=stop，47 tok，首请求 22.7s 含 triton JIT）；`/v1/chat/completions`（enable_thinking:false）"2"（finish=stop，2 tok） | 推送中 |
 
 **恢复要点（暂停时状态）**：镜像 RC210950 在真机 docker（`sglang-omni-mars:dev-ubuntu22.04-amd64`）；
 恢复时先 `ht-smi` 确认目标卡空闲（当时被 llama-server 双卡 100% CPU 负载阻塞，ringbuf -110），
@@ -113,11 +114,14 @@
       torch/sglang/sglang-kernel/sglang-omni/transformers/hcoplib 版本打印
 - [x] 真机探针（RC202213）：GPU matmul ✓；`import sglang` + `import sglang_omni` ✓
       （版本全对）；pynvml(mars) 在位 ✓；`sgl-omni --help` CLI 挂载 RC=0 ✓
-- [ ] 宿主基座 e2e：sglang 1.0.0 基座服务器启动（Qwen3.5-4B，triton backend）
-      ——1.0.0 线首次真卡验证。进展：CC 探测崩溃已用 ENV 修复（踩坑 4）；
-      1.0.0 CLI flag 改名已确认（`--disable-decode/prefill-cuda-graph`）；
-      当前阻塞 = 机器 GPU 争用（他人 llama-server 负载，调度器卡
-      `Stream.__new__` ringbuf 忙重试，踩坑 5）——待目标卡空闲后补跑
+- [x] 宿主基座 e2e（RC210950，2026-12-21 GPU 空闲后补跑通过）：sglang 1.0.0
+      基座服务器启动（Qwen3.5-4B，triton backend）——**1.0.0 线首次真卡验证**。
+      服务器 fired up（模型 4.98s/8.71GB、KV 662676 tokens）；`/generate` 连贯
+      答案（finish=stop，47 tok，首请求 22.7s 含 triton JIT 服务中编译）；
+      `/v1/chat/completions`（enable_thinking:false）"2"（finish=stop，2 tok）。
+      修复链：flashinfer 兼容层（45 stub）+ GDN stages=1 + nvcc shim +
+      `SGLANG_FORCE_CONFIDENTIAL_COMPUTE=0`（踩坑 4）+ 1.0.0 CLI flag 改名 +
+      GPU 空闲窗口（踩坑 5：llama-server 负载阻塞 11.5h，结束后 ringbuf 自愈）
 - [ ] omni 生成 e2e：`/v1/chat/completions` 或 `/v1/audio/speech`（构建机暂无
       omni/语音模型——待模型就位）
 - [ ] 单测：上游 tests（accelerator/multi_gpu/benchmark 标记排除）——待做
