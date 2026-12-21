@@ -99,7 +99,13 @@
 
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
-| 2026-12-20 | （构建中） | — | — | — |
+| 2026-12-20 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC202213` | ✅ 构建成功（32.1GB 磁盘/11GB 内容；sglang 1.0.0 基座 + omni 层 + 兼容层 45 stub） | ✅ 非 GPU 探针全绿（GPU matmul/import sglang+sglang_omni/版本/pynvml-mars/sgl-omni CLI）；❌ 基座 e2e 两处阻塞（CC 探测崩溃→ENV 修复；GPU 争用 ringbuf -110） | ⏸ 任务暂停（用户指示） |
+| 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950` | ✅ 重建（RC202213 + `SGLANG_FORCE_CONFIDENTIAL_COMPUTE=0` ENV + 1.0.0 CLI flag 文档） | ✅ 非 GPU 探针全绿（CC_ENV=0/GDN=1/SKIP=1、版本、pynvml-mars、CLI）；基座 e2e 待 GPU 空闲补跑 | ⏸ 任务暂停（用户指示，2026-12-21） |
+
+**恢复要点（暂停时状态）**：镜像 RC210950 在真机 docker（`sglang-omni-mars:dev-ubuntu22.04-amd64`）；
+恢复时先 `ht-smi` 确认目标卡空闲（当时被 llama-server 双卡 100% CPU 负载阻塞，ringbuf -110），
+然后跑基座 e2e（Qwen3.5-4B，`--attention-backend triton --disable-decode-cuda-graph
+--disable-prefill-cuda-graph --skip-server-warmup`）→ 通过后 docker save → 传输 → crane push。
 
 ## 5. 验证状态（对齐 sglang-omni-mars 仓库 AGENTS §6 门禁）
 
