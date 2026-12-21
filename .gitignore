@@ -9,6 +9,15 @@ sglang-mars/wheels/
 sglang-mars/sglang-wheels-stage/
 sglang-mars/debs/
 sglang-mars/debs-toolchain/
+sglang-omni-mars/materials/
+sglang-omni-mars/wheels/
+sglang-omni-mars/sglang-wheels-stage/
+sglang-omni-mars/omni-wheels-stage/
+sglang-omni-mars/debs/
+sglang-omni-mars/debs-toolchain/
+sglang-omni-mars/requirements-omni-base.txt
+sglang-omni-mars/make_flashinfer_mars_compat.py
+sglang-omni-mars/cu-bridge-nvcc.sh
 llamacpp-mars/materials/
 llamacpp-mars/llama-bin/
 llamacpp-mars/debs/

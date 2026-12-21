@@ -1,0 +1,26 @@
+# sglang-omni 增量依赖（22 pin）——来源 = 真机 sglang-venv（sglang 1.0.0 + sglang-omni 0.3.0
+# 验证态环境）的 pip freeze 差集（venv 170 = base 142 + 本增量 + sglang/sglang-kernel 等）。
+# 工作机 pip download 收集（cp312 / manylinux x86_64），真机离线 --no-deps 安装。
+# 注意：imageio-ffmpeg 固定 0.5.1（venv/omni pin），覆盖 base 闭包的 0.8.2。
+av==16.1.0
+cache-dit==1.5.1
+decorator==5.3.2
+diffusers==0.37.0
+imageio-ffmpeg==0.5.1
+moviepy==2.2.1
+msgpack==1.2.4
+nvidia-ml-py==13.620.70
+nvidia-modelopt==0.43.0
+onnxruntime==1.32.0
+opencv-python-headless==4.10.0.84
+proglog==0.1.12
+pydub==0.25.1
+python-dotenv==1.2.4
+runai-model-streamer==0.18.1
+scikit-image==0.25.2
+soxr==1.2.0
+tifffile==2026.12.12
+trimesh==5.2.5
+websockets==17.4
+xatlas==0.0.11
+xxhash==4.1.0
