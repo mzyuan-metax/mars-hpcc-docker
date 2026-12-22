@@ -59,7 +59,7 @@
 |------|-----|----------|------|------|
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
 | 2026-12-20 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`（干净 tag；首版 notorch-nopy 占位 tag 已废弃） | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（干净 tag，digest sha256:9726c8be...，2026-12-20 17:08；旧 notorch-nopy tag 同镜像仍在 ACR，可经控制台删除） |
-| 2026-12-22 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | ✅ 构建成功（**新二进制树** `~/llama.cpp-mars/build-cmake`：VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs 默认开；libatomic1 deb 修复；**不含 test-backend-ops**（按用户要求）） | ✅ 见 §6 | 推送中 |
+| 2026-12-22 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | ✅ 构建成功（**新二进制树** `~/llama.cpp-mars/build-cmake`：VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs 默认开；libatomic1 deb 修复；**不含 test-backend-ops**（按用户要求）） | ✅ 见 §6 | ✅ **已发布 ACR**（digest sha256:27e2eb86...，2026-12-22 17:29） |
 
 ## 5. 镜像验证记录（2026-12-20）
 
