@@ -101,7 +101,7 @@
 |------|-----|----------|------|------|
 | 2026-12-20 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC202213` | ✅ 构建成功（32.1GB 磁盘/11GB 内容；sglang 1.0.0 基座 + omni 层 + 兼容层 45 stub） | ✅ 非 GPU 探针全绿（GPU matmul/import sglang+sglang_omni/版本/pynvml-mars/sgl-omni CLI）；❌ 基座 e2e 两处阻塞（CC 探测崩溃→ENV 修复；GPU 争用 ringbuf -110） | ⏸ 任务暂停（用户指示） |
 | 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950` | ✅ 重建（RC202213 + `SGLANG_FORCE_CONFIDENTIAL_COMPUTE=0` ENV + 1.0.0 CLI flag 文档） | ✅ 非 GPU 探针全绿（CC_ENV=0/GDN=1/SKIP=1、版本、pynvml-mars、CLI）；基座 e2e 待 GPU 空闲补跑 | ⏸ 任务暂停（用户指示，2026-12-21） |
-| 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950`（e2e 补跑） | 同镜像（GPU 空闲后验证） | ✅ **基座 e2e 通过**（sglang 1.0.0 线首次真卡验证）：服务器 fired up（模型 4.98s/8.71GB、KV 662676 tokens）；`/generate` 连贯答案（finish=stop，47 tok，首请求 22.7s 含 triton JIT）；`/v1/chat/completions`（enable_thinking:false）"2"（finish=stop，2 tok） | 推送中 |
+| 2026-12-21 | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950`（e2e 补跑） | 同镜像（GPU 空闲后验证） | ✅ **基座 e2e 通过**（sglang 1.0.0 线首次真卡验证）：服务器 fired up（模型 4.98s/8.71GB、KV 662676 tokens）；`/generate` 连贯答案（finish=stop，47 tok，首请求 22.7s 含 triton JIT）；`/v1/chat/completions`（enable_thinking:false）"2"（finish=stop，2 tok） | ✅ **已发布 ACR**（digest sha256:39bedc23...，2026-12-22 10:39；18 层中 17 层为断点续传命中，仅 6.03GB 层重传） |
 
 **恢复要点（暂停时状态）**：镜像 RC210950 在真机 docker（`sglang-omni-mars:dev-ubuntu22.04-amd64`）；
 恢复时先 `ht-smi` 确认目标卡空闲（当时被 llama-server 双卡 100% CPU 负载阻塞，ringbuf -110），
