@@ -59,6 +59,7 @@
 |------|-----|----------|------|------|
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
 | 2026-12-20 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`（干净 tag；首版 notorch-nopy 占位 tag 已废弃） | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（干净 tag，digest sha256:9726c8be...，2026-12-20 17:08；旧 notorch-nopy tag 同镜像仍在 ACR，可经控制台删除） |
+| 2026-12-22 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | ✅ 构建成功（**新二进制树** `~/llama.cpp-mars/build-cmake`：VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs 默认开；libatomic1 deb 修复；**不含 test-backend-ops**（按用户要求）） | ✅ 见 §6 | 推送中 |
 
 ## 5. 镜像验证记录（2026-12-20）
 
@@ -70,4 +71,24 @@
   非镜像问题）；验证前 `ht-smi` 看进程表。
 - **GPU 进程勿中途 kill**：timeout/强杀 GPU 进程会留下队列/上下文残留状态，
    subsequent 该卡上的队列创建（含简单 torch.cuda.Stream()）会 htkw 超时忙重试；
-  kill 掉卡住的进程后可恢复。验证脚本用自然超时/正常退出。
+   kill 掉卡住的进程后可恢复。验证脚本用自然超时/正常退出。
+
+## 6. 镜像验证记录（2026-12-22，RC221649）
+
+- **二进制来源切换**：`~/llama.cpp-mars/build-cmake`（新树，含 VMM + 多卡）；
+  `libggml-cuda.so.1.3.0` md5 `7b8b2a6a...`（NEEDED `libhccl.so` + 8 个 `wcuMem`
+  符号，与源码树逐字节一致）。build.sh 经 `LLAMA_BIN_DIR`/`LLAMA_REPO_DIR`
+  环境变量指向新树（脚本默认值仍 `~/llama-mars`，未改——新树为当前事实源）。
+- **libatomic 修复**：新构建（VMM/多卡原子代码）**传递依赖 `libatomic.so.1`**
+  （llama-cli → libggml-cuda），而 llama 镜像无工具链层 → 构建 sanity
+  `llama-cli --version` 失败。修复：新增 `libatomic1_12.3.0-1ubuntu1~22.04.5_amd64.deb`
+  入 `vllm-mars/debs/`（git 入库，全镜像共享；版本与构建机已装一致）。
+- **test-backend-ops 移除**：按用户要求不编/不带 tbo（新树 build_cmake.sh
+  `LLAMA_BUILD_TESTS=OFF` 本就不产出）；验证门禁改为**仅推理 e2e**。
+- 构建时 sanity：`llama-cli --version` → `1.2.0-dev` ✓（libatomic 修复后）。
+- **推理 e2e**（Qwen3.5-2B-Q4_K_M，`-ngl 99` 单卡 GPU0，llama-server，
+  `--device /dev/htcd --device /dev/dri/renderD128`）：`/health` 200 +
+  `/v1/chat/completions`（enable_thinking:false）连贯中文回答（finish=stop，
+  48 tok）；首请求 prompt eval 2.49 ms/tok（~402 t/s）/ generation 11.37 ms/tok
+  （~88 t/s），与 RC201015 的 340/82 相当或略好（符合 CUDA graphs ON）。
+- **GPU 闭环**：验证后 `docker rm -f llama-e2e`，`ht-smi` 确认 no process found。

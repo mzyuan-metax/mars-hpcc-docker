@@ -76,7 +76,7 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
 | vLLM | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | 已发布 |
 | vLLM-Omni（多模态） | 0.35 | `registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027` | 已发布 |
 | SGLang | 0.5.23 | `registry.cn-shanghai.aliyuncs.com/insi-tech/sglang-mars:0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | 已发布 |
-| llama.cpp | 1.2.0 | `registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015` | 已发布 |
+| llama.cpp | 1.2.0（VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs） | `registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | 已发布 |
 | SGLang-Omni（omni/语音/TTS 运行时） | 0.3.0（宿主 sglang 1.0.0） | `registry.cn-shanghai.aliyuncs.com/insi-tech/sglang-omni-mars:1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC210950` | 已发布 |
 
 许可与引用：镜像基于各上游开源项目构建（许可见各镜像目录）；构建仓库的命名与发布约定见 [AGENTS.md](AGENTS.md)。
