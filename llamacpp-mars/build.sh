@@ -66,17 +66,19 @@ if [ ! -d debs ]; then
     cp -a ../vllm-mars/debs debs
     echo "[stage] debs copied from ../vllm-mars/debs"
 fi
+if [ ! -d debs-toolchain ]; then
+    cp -a ../vllm-mars/debs-toolchain debs-toolchain
+    echo "[stage] debs-toolchain copied from ../vllm-mars/debs-toolchain"
+fi
 mkdir -p materials llama-bin
 echo "[stage] driver/sdk -> materials/ ..."
 rsync -a "$DRIVER_RUN" materials/mars-driver.run
 rsync -a "$SDK_DIR/" materials/hpcc-sdk/
 echo "[stage] llama binaries -> llama-bin/ ..."
 rsync -a "$LLAMA_BIN_DIR/" llama-bin/
-# test-backend-ops 在仓库根（不在 build-cmake/bin），一并暂存
-if [ -f "$LLAMA_REPO_DIR/test-backend-ops" ]; then
-    cp -a "$LLAMA_REPO_DIR/test-backend-ops" llama-bin/
-    echo "[stage] test-backend-ops copied from repo root"
-fi
+# test-backend-ops 不纳入镜像（用户要求；且其多 -b 门禁为假门禁，见
+# llama.cpp-mars AGENTS 验证说明）。bin 目录若含 tbo 一并剔除。
+rm -f llama-bin/test-backend-ops
 
 # --------------------------- 构建 --------------------------------------------
 LOG="build-$(date +%Y%m%d-%H%M%S).log"

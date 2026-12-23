@@ -60,6 +60,7 @@
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
 | 2026-12-20 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`（干净 tag；首版 notorch-nopy 占位 tag 已废弃） | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（干净 tag，digest sha256:9726c8be...，2026-12-20 17:08；旧 notorch-nopy tag 同镜像仍在 ACR，可经控制台删除） |
 | 2026-12-22 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | ✅ 构建成功（**新二进制树** `~/llama.cpp-mars/build-cmake`：VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs 默认开；libatomic1 deb 修复；**不含 test-backend-ops**（按用户要求）） | ✅ 见 §6 | ✅ **已发布 ACR**（digest sha256:27e2eb86...，2026-12-22 17:29） |
+| 2026-12-23 | `1.2.0.1.hpcc3.10.2.6-ubuntu22.04-amd64-RC231607` | ✅ 构建成功（**v1.2.0.1/b13494 性能最优线**：NCCL→HCCL 保留 + VMM 编译排除；**新打包规范合规**：WORKDIR /workspace + debs-toolchain 可编译环境 + 无 tbo） | ✅ 见 §7 | ⏸ **待同步**（已构建+验证，未推 ACR——等用户「同步镜像」指令，规范 2） |
 
 ## 5. 镜像验证记录（2026-12-20）
 
@@ -92,3 +93,22 @@
   48 tok）；首请求 prompt eval 2.49 ms/tok（~402 t/s）/ generation 11.37 ms/tok
   （~88 t/s），与 RC201015 的 340/82 相当或略好（符合 CUDA graphs ON）。
 - **GPU 闭环**：验证后 `docker rm -f llama-e2e`，`ht-smi` 确认 no process found。
+
+## 7. 镜像验证记录（2026-12-23，RC231607，v1.2.0.1/b13494）
+
+- **版本**：v1.2.0.1 分支 / 引擎 b13494（性能最优线，tg128 110.74 t/s，
+  比 v1.2.0 +23%）；二进制树 `~/llama-mars-v1201/build-cmake`
+  （libggml-cuda `hccl=1` / `wcuMem=0`，符合 v1.2.0.1「NCCL 保留 + VMM 编译排除」）。
+- **新打包规范合规**（2026-12-23 规范，根 AGENTS §2.5 / 技能 §3.5）：
+  - `WORKDIR /workspace`——容器默认工作目录 = /workspace ✓（`docker run` 实测 PWD=/workspace）
+  - debs-toolchain 可编译环境——gcc/g++/make（11.4.0）+ curl/vim/wget 全在 ✓
+  - test-backend-ops 不纳入（用户要求；build.sh `rm -f llama-bin/test-backend-ops` 剔除）✓
+- 构建时 sanity：`llama-cli --version` → `1.2.0-dev` ✓
+- **推理 e2e**（Qwen3.5-2B-Q4_K_M，`-ngl 99` 单卡 GPU0，llama-server）：`/health` 200 +
+  `/v1/chat/completions`（enable_thinking:false）连贯中文回答（finish=stop，48 tok）；
+  首请求 prompt eval 2.87 ms/tok / generation 9.89 ms/tok（≈101 t/s，首请求含 warmup；
+  官方 tg128 基准 110.74 t/s）。比 RC221649（v1.2.0）首请求 88 t/s 快约 +15%，
+  符合 b13494 引擎提升。
+- **GPU 闭环**：验证后 `docker rm -f llama-e2e2`，`ht-smi` 确认 no process found。
+- **同步状态**：⏸ **待同步**——镜像留构建机（RC231607），**未推 ACR**，
+  等用户明确「同步镜像」指令（新规范规则 2：制作与同步分离）。

@@ -11,8 +11,9 @@
 #   + llama.cpp 1.2.0     (prebuilt binaries, GGML_USE_HIP+GGML_USE_HPCC shim,
 #                          cu-bridge CMake build; /opt/llama)
 #
-# NO python/torch/toolchain: llama.cpp is a native C++ stack — the image is
-# lean (SDK runtime only, no conda/compiler layers).
+# NO python/torch/conda: llama.cpp is a native C++ stack — the image is lean
+# (SDK runtime, no conda). A gcc/g++/make toolchain IS included (packaging
+# spec 2026-12-23: images ship a self-compilable environment).
 # Binaries are prebuilt on the build machine (mars/build_cmake.sh path);
 # build.sh stages build-cmake/bin into the context.
 # =============================================================================
@@ -71,7 +72,20 @@ ENV HPCC_PATH=/opt/hpcc \
     PATH=/opt/llama:/opt/htdriver/bin:/opt/hpcc/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     LD_LIBRARY_PATH=/opt/llama:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib
 
-# ---- 4) llama.cpp prebuilt binaries (llama-cli/server/bench/quantize/test-backend-ops + libggml*) ----
+# ---- 3.5) toolchain: self-compilable environment (packaging spec 2026-12-23) --
+# gcc/g++/make + libc6-dev + image/media libs; same source as vllm/sglang
+# (debs-toolchain, staged by build.sh). Placed after the heavy driver/SDK
+# layers so those stay BuildKit-cached across rebuilds.
+COPY debs-toolchain/ /tmp/debs-toolchain/
+RUN set -eux; \
+    dpkg -i /tmp/debs-toolchain/*.deb; \
+    dpkg --configure -a; \
+    rm -rf /tmp/debs-toolchain
+
+# Default working directory (packaging spec 2026-12-23): containers start here.
+WORKDIR /workspace
+
+# ---- 4) llama.cpp prebuilt binaries (llama-cli/server/bench/quantize + libggml*) ----
 COPY llama-bin/ /opt/llama/
 
 # ---- 5) build-time sanity check (no GPU needed) ----

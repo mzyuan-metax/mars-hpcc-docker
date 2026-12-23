@@ -21,6 +21,7 @@ sglang-omni-mars/cu-bridge-nvcc.sh
 llamacpp-mars/materials/
 llamacpp-mars/llama-bin/
 llamacpp-mars/debs/
+llamacpp-mars/debs-toolchain/
 
 # 构建日志
 build-*.log
