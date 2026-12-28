@@ -60,7 +60,8 @@
 | 2026-12-20 | `...RC200958`（作废） | ⚠️ 缺 test-backend-ops（在仓库根不在 build-cmake/bin） | — | 未推送，镜像已删 |
 | 2026-12-20 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC201015`（干净 tag；首版 notorch-nopy 占位 tag 已废弃） | ✅ 构建成功（19.2GB 磁盘/6.67GB 内容；含 test-backend-ops） | ✅ 见 §5 | ✅ **已发布 ACR**（干净 tag，digest sha256:9726c8be...，2026-12-20 17:08；旧 notorch-nopy tag 同镜像仍在 ACR，可经控制台删除） |
 | 2026-12-22 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649` | ✅ 构建成功（**新二进制树** `~/llama.cpp-mars/build-cmake`：VMM 内存池 + 多卡 NCCL→HCCL + CUDA graphs 默认开；libatomic1 deb 修复；**不含 test-backend-ops**（按用户要求）） | ✅ 见 §6 | ✅ **已发布 ACR**（digest sha256:27e2eb86...，2026-12-22 17:29） |
-| 2026-12-23 | `1.2.0.1.hpcc3.10.2.6-ubuntu22.04-amd64-RC231607` | ✅ 构建成功（**v1.2.0.1/b13494 性能最优线**：NCCL→HCCL 保留 + VMM 编译排除；**新打包规范合规**：WORKDIR /workspace + debs-toolchain 可编译环境 + 无 tbo） | ✅ 见 §7 | ⏸ **待同步**（已构建+验证，未推 ACR——等用户「同步镜像」指令，规范 2） |
+| 2026-12-23 | `1.2.0.1.hpcc3.10.2.6-ubuntu22.04-amd64-RC231607` | ✅ 构建成功（**v1.2.0.1/b13494 性能最优线**：NCCL→HCCL 保留 + VMM 编译排除；**新打包规范合规**：WORKDIR /workspace + debs-toolchain 可编译环境 + 无 tbo） | ✅ 见 §7 | ⚠️ 被 RC282013 取代（版本线归一后 1.2.0.1 前缀废弃；镜像内容与 RC282013 相同，不再同步） |
+| 2026-12-28 | `1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC282013` | ✅ 构建成功（**版本线归一后首个镜像**：llama.cpp-mars v1.2.0 线/引擎 b13494，内容与 RC231607 相同——同一二进制树 `~/llama-mars-v1201/build-cmake`，tag 前缀 1.2.0.1→1.2.0 对齐归一版本线；NCCL→HCCL 保留 + VMM 编译排除；打包规范合规：WORKDIR /workspace + debs-toolchain + 无 tbo） | ✅ 见 §8 | ⏸ **待同步**（已构建+验证，未推 ACR——等用户「同步镜像」指令，规范 2） |
 
 ## 5. 镜像验证记录（2026-12-20）
 
@@ -112,3 +113,23 @@
 - **GPU 闭环**：验证后 `docker rm -f llama-e2e2`，`ht-smi` 确认 no process found。
 - **同步状态**：⏸ **待同步**——镜像留构建机（RC231607），**未推 ACR**，
   等用户明确「同步镜像」指令（新规范规则 2：制作与同步分离）。
+  （2026-12-28 更新：本镜像被 RC282013 取代，不再同步。）
+
+## 8. 镜像验证记录（2026-12-28，RC282013，版本线归一后）
+
+- **背景**：llama.cpp-mars 版本线归一（1.2.0.1 合并入 1.2.0，main=tag=分支
+  `v1.2.0` 同指 074d001，引擎基线 b13494 不变）；本镜像为归一后版本线首个镜像，
+  二进制树与 RC231607 相同（`~/llama-mars-v1201/build-cmake`，经
+  `LLAMA_BIN_DIR`/`LLAMA_REPO_DIR` 指向），仅 tag 前缀 1.2.0.1→1.2.0。
+- **构建时 sanity**：`llama-cli --version` → `1.2.0-dev` ✓；`PWD=/workspace` ✓；
+  debs-toolchain（gcc 11.4.0 / make 4.3）+ curl/vim/wget 全在 ✓。
+- **符号探针**：镜像内 libggml-cuda NEEDED `libhccl.so`（hccl=1）且 `wcuMem`=0
+  ——符合 b13494「NCCL 保留 + VMM 编译排除」预期。
+- **推理 e2e**（Qwen3.5-2B-Q4_K_M，`-ngl 99` 单卡 GPU0，llama-server，
+  `--device /dev/htcd --device /dev/dri/renderD128`，容器内 curl）：`/health` 200 +
+  `/v1/chat/completions`（enable_thinking:false）连贯中文回答（finish=stop，49 tok）；
+  首请求 prompt eval 2.42 ms/tok（~414 t/s）/ generation 9.28 ms/tok（~107.7 t/s，
+  首请求含 warmup；官方 tg128 基准 110.74 t/s），与 RC231607 相当（同二进制树）。
+- **GPU 闭环**：验证后 `docker rm -f llama-e2e-rc282013`，ht-smi 确认无进程。
+- **同步状态**：⏸ **待同步**——镜像留构建机（RC282013），未推 ACR，
+  等用户明确「同步镜像」指令。
