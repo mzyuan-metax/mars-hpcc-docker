@@ -162,15 +162,21 @@ print('transformers', version('transformers')); \
 print('hcoplib', version('hcoplib'))"
 
 # Deploy example (mount weights + GPUs):
-#   mars notes (all three flags validated together, 2026-12-20 e2e):
+#   mars notes (A3 config validated e2e 2026-12-29):
 #     --attention-backend triton   flashinfer backend needs the newer upstream
 #                                  API; mars path = triton-mars kernels
-#     --disable-cuda-graph         graph capture unsupported on mars
-#     --skip-server-warmup         avoids the startup warmup dummy request
-#                                  (ringbuf-creation hiccups observed on a busy
-#                                  shared host; first real request pays JIT)
+#     --disable-prefill-cuda-graph prefill graph disabled = baseline effective
+#                                  state; decode graph capture/replay is
+#                                  validated stable on mars (enable with
+#                                  --cuda-graph-max-bs-decode 2)
+#     startup warmup               prefill_shapes runs automatically at startup
+#                                  (default-on, no flag; 64..32K shapes,
+#                                  first-request TTFT 13-16x better than cold);
+#                                  --skip-server-warmup remains an escape hatch
+#                                  on busy shared hosts (cost: first real
+#                                  request pays JIT)
 #   docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
 #     --shm-size=16g -v /path/model:/models/m -p 30000:30000 <image> \
 #     python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code \
-#       --attention-backend triton --disable-cuda-graph --skip-server-warmup
+#       --attention-backend triton --disable-prefill-cuda-graph --cuda-graph-max-bs-decode 2
 CMD ["bash"]

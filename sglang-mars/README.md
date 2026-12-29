@@ -67,13 +67,20 @@ x = torch.randn(256,256,device='cuda'); print(float((x@x).sum()))"
 
 # SGLang OpenAI 服务（挂载权重 + 卡）
 # mars 必备 flags：--attention-backend triton（flashinfer backend 需要上游
-# 新 API，mars 路径 = triton-mars kernel）+ --disable-cuda-graph（mars 不
-# 支持 graph capture）。镜像 ENV 已含 SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1
-# （上游版本门禁逃生口）与 HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3（共享机 htcc 探测封顶）。
+# 新 API，mars 路径 = triton-mars kernel）+ --disable-prefill-cuda-graph（prefill
+# graph 关 = 基线有效态；decode graph capture/replay 在 mars 实证稳定，
+# --cuda-graph-max-bs-decode 2 开 decode graph）。启动自动 prefill_shapes 预热
+# （默认启用、无需 flag：64..32K 18 形状，首请求 TTFT 13-16x 改善、冷启动税消解；
+# 共享/繁忙机 --skip-server-warmup 仍为应急逃生口，代价首真实请求承担 JIT）。
+# 镜像 ENV 已含 SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1（上游版本门禁逃生口）、
+# HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3（共享机 htcc 探测封顶）、
+# SGLANG_GDN_CHUNK_H_NUM_STAGES=1（GDN chunk kernel 64KB smem 预算）。
 docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
   --shm-size=16g -v /path/model:/models/m -p 30000:30000 <镜像> \
   python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code \
-  --attention-backend triton --disable-cuda-graph
+  --attention-backend triton --disable-prefill-cuda-graph --cuda-graph-max-bs-decode 2
+# hybrid GDN/MTP 模型（如 Qwen4-35B-A3B）按各自配置追加模型专属 flags
+# （A3 参考配置见 AGENTS.md §5）。
 ```
 
 镜像内已设 `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`（全离线）。

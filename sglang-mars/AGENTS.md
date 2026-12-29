@@ -14,6 +14,16 @@
   差距过大；0.5.23 线（wheel 已构建于 `~/sglang-mars-dist-0523/`）经用户确认
   作为发布线。0.5.21/0.5.23/1.0.0 三线 wheel 都在构建机，换线 = 换 wheel +
   重生成 requirements。
+- **A3 配置镜像（老板决策，2026-12-29）**：镜像内容 = A3 优化配置——sglang wheel
+  从 origin/0.5.23 重建（PR #9-#24 全并：QSA/GDN/JIT/smem 修复链 + HC dynamic +
+  conv1d native 路由 + **启动自动 prefill_shapes warmup 默认启用**，零 flag 开箱
+  即用）；flashinfer wheel = 12-20 基座 + c395fff1（gdn 状态契约对齐）单文件注入
+  （jit/core.py 67f2b8d2 未注入 = 战役验证口径；全 wheel 重建 = follow-up）。
+  稳态验证（3 次×max）= 0523 117/145/143-145 tok/s（256²/1K²/3K1K，对基准
+  1.15-1.16x）；首请求 TTFT 154-328ms 温级（冷启动 4933ms → 13-16x 改善）。
+  1.0.0 镜像排 0.5.23 之后（其 flashinfer 依赖面 58 模块/197 处 = 上次作废原因，
+  先评估 compat 面再定排期）。新 wheel 物料位 = ~/mars-hpcc-docker-materials/
+  sglang-wheels/（build.sh rsync 源；旧 wheel 备份 .pre-a3mat）。
 - **闭包**：`requirements-sglang.txt`（142 pin，源自 sglang-venv 差集，
   0.5.23 线沿用同一闭包——sglang 版本 pin 换为 0.5.23，其余依赖经
   真机模型加载+KV 分配验证可用）。sglang-kernel 0.4.4（纯 Python API 层，
@@ -121,7 +131,7 @@
     回退非 JIT KV-cache 路径，**生成正常**（e2e 验证）。不阻塞发布；后续可查
     其构建错误（JIT cache 目录 `/root/.cache/sglang/jit/sm80/`）。
 
-## 3. 组件版本矩阵（sglang 0.5.23 线，2026-12-20）
+## 3. 组件版本矩阵（sglang 0.5.23 线，2026-12-20；A3 重建 2026-12-29）
 
 | 组件 | 版本 | 备注 |
 |------|------|------|
@@ -130,10 +140,10 @@
 | Mars 驱动 | 3.100.2 | umd |
 | torch | 2.13.0+mars3.10.2.6 | cp312 |
 | triton | 3.6.0+mars3.10.2.6torch2.13 | cp312 |
-| sglang | 0.5.23+mars3.10.2.6 | py3-none-any（纯 Python） |
+| sglang | 0.5.23+mars3.10.2.6 | py3-none-any（纯 Python；A3 重建 2026-12-29 = origin/0.5.23 @ PR #9-#24） |
 | sglang-kernel | 0.4.4+mars3.10.2.6.torch2.13.0 | py3-none-any（API 层；venv 重打包） |
 | hcoplib | 0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13 | 算子底座（sgl_kernel 命名空间） |
-| flashinfer | 0.2.6+mars3.10.2.6torch2.13 | try/except 守护 |
+| flashinfer | 0.2.6+mars3.10.2.6torch2.13 | try/except 守护；A3 = 12-20 基座 + gdn 状态契约注入（c395fff1） |
 | transformers | 5.19.0 | 0.5.23 线 pin（与 vllm-mars 0.35 线 5.25.1 互斥） |
 | xgrammar | 0.2.7 | — |
 | torchao | 0.9.0 | — |
@@ -148,3 +158,34 @@
 | 2026-12-20 | `1.0.mars3.10.2.6-...-RC201019`（作废） | 1.0.0 线（用户改选 0.5.23） | 1.0.0 flashinfer 依赖面过大（58 模块/197 处） | 未推送，镜像已删 |
 | 2026-12-20 | `0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201241` | ✅ 构建成功（0.5.23 线 + flashinfer 兼容层 39 模块 stub + 28 顶层符号 stub + ENV flags） | ✅ 构建时验证（import torch/sglang/版本）；✅ 容器探针（STUBS_AND_BACKEND_OK：顶层 stub + flashinfer_backend 可导入）；✅ 真卡模型加载+KV 分配（run7/8/9/11/12，Qwen3.5-4B，662k tokens）；⚠️ 生成 e2e 被驱动层 ringbuf -110 阻塞（踩坑 7，待驱动复位/重启后补跑） | 待推送（e2e 门禁待补） |
 | 2026-12-20 | `0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC201437` | ✅ 构建成功（RC201241 + cu-bridge nvcc shim + GDN stages=1 ENV） | ✅ 构建时验证 + 容器探针 + **生成 e2e 通过**：Qwen3.5-4B 真卡，/generate 连贯结构化答案（finish=length@64tok，1.6s）+ /v1/chat/completions（enable_thinking:false）"2"（finish=stop，2tok）；KV-Cache JIT 优雅回退（踩坑 11，不影响生成） | ✅ **已发布 ACR**（digest sha256:ce518687...，2026-12-20 17:00） |
+| 2026-12-29 | `0.5.23.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC291859` | 🔨 A3 配置构建（sglang wheel 重建 @ PR #9-#24 + flashinfer gdn 契约注入 + 文档 A3 化） | 待：验证门禁（GPU 冒烟 + 导入探针 + 生成 e2e，Qwen4-35B-A3B A3 flags） | 计划：Gitee 同步（tag+Release）；ACR = 待明确「同步镜像」令（制作与同步分离） |
+
+## 5. A3 参考配置（2026-12-29，Qwen4-35B-A3B tp=2 实证）
+
+0523 线启动（容器内；权重挂载 + 设备节点；镜像 ENV 已预置）：
+
+```bash
+python -m sglang.launch_server --model-path /models/m --port 30000 --trust-remote-code \
+  --tp 2 --attention-backend triton --disable-prefill-cuda-graph \
+  --cuda-graph-max-bs-decode 2 --mem-fraction-static 0.733 \
+  --linear-attn-prefill-backend triton --linear-attn-decode-backend triton \
+  --linear-attn-verify-backend triton --mamba-ssm-dtype bfloat16 \
+  --speculative-algorithm NEXTN --speculative-num-steps 3 \
+  --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+  --disable-fast-image-processor \
+  --json-model-override-args '{"text_config":{"ple_offload_embedding":true,"ple_offload_backend":"pinned"}}'
+```
+
+1.0.0 线：`--disable-fast-image-processor --json-model-override-args ...` 替换为
+`--image-processor-backend pil`（Qwen4 原生解析，无需 PLE override）。
+
+- **启动自动预热**：prefill_shapes 默认启用（64..32K 18 形状，无需 flag）——首请求
+  温级（154-328ms）；共享/繁忙机 `--skip-server-warmup` 仍可用（代价：首真实请求
+  承担 JIT）。
+- 镜像 ENV 已预置：SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1 / HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3 /
+  SGLANG_GDN_CHUNK_H_NUM_STAGES=1 / HF_HUB_OFFLINE=1 / TRANSFORMERS_OFFLINE=1 / LD_LIBRARY_PATH。
+- A3 口径显式选 triton linear-attn 后端、不依赖 flashinfer 可用性；1.0.0 host venv
+  验证时含 SGLANG_IS_FLASHINFER_AVAILABLE=false（host 口径），镜像内不预置（A2 不依赖；
+  fi 路径按需自设）。
+- 稳态基线（C=1，3 次×max，graph decode ON + MTP）：0523 = 117.04/144.72/143.47、
+  1.0.0 = 114.35/135.52/143.64 tok/s（256²/1K²/3K1K）；数据 = mars-hpcc-data c216777。
