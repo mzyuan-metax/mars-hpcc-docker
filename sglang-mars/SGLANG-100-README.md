@@ -1,20 +1,28 @@
 # SGLANG-100-README — sglang-mars 1.0.0 线 A3 配置镜像
 
-> 发布记录：镜像 tag `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC292102`；
-> 代码态 sglang-mars `origin/1.0.0`；发布 2026-12-30。
-> 姊妹文档：`SGLANG-0523-README.md`（0.5.23 线）。
+## 发布记录
+
+| 项目 | 值 |
+|------|------|
+| 镜像 tag | `1.0.mars3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC292102` |
+| 代码态 | sglang-mars `origin/1.0.0` |
+| 发布日期 | 2026-12-30 |
+| ACR digest | `sha256:d224317e035e174f570d0e5c10d610f464ca7f8b3ef4d4d0f2ec25e1873fb82e` |
+| 代码发布 | sglang-mars `v1.0.0.1`（tag/Release，附 wheel） |
+
+姊妹文档：`SGLANG-0523-README.md`（0.5.23 线）。
 
 ## 1. 版本特性
 
 - **版本线**：sglang-mars 1.0.0（官方源码直移 + hpcc 适配集；Qwen4 MoE 经配置 remap 支持）。
 - **镜像内容**：sglang wheel `1.0.0+mars3.10.2.6`（py3-none-any，真机构建）+ A3 优化栈：
-  - triton GDN 路由（A3 基准口径：linear-attn prefill/decode/verify 全 triton + mamba-ssm bf16）；
+  - triton GDN 路由（A3 配置：linear-attn prefill/decode/verify 全 triton + mamba-ssm bf16）；
   - conv1d native 路由（hpcc 门控——kernel 级 ~8x，e2e 中性，parity = 1 bf16 ULP + conv states 逐位一致）；
   - **启动自动 prefill_shapes warmup（默认启用、零参数**——64..32K 共 18 形状，首请求 TTFT 温级实证）；
   - 1.0.x JIT/htcc 兼容修复链（moe_align 64-lane warp 扫描、asm 约束软件回退、libdevice 符号、PLE host-table 路由等）。
-- **依赖栈**：torch 2.13.0+mars / triton 3.6.0+mars / flashinfer 0.2.6+mars（含 gdn 状态契约注入）/ hcoplib 0.4.17 / sgl-kernel 0.4.4（纯 Python API 层）/ tilelang 0.1.13+mars（**pip 闭包 = A3 真机验证基线**，见 §6）。
-- **SDK 口径**：HTHPCC SDK ≥ 3.8.2（最低兼容约束；镜像内组件为对应 SDK 用户态配套）。
-- **验证门禁**：镜像稳态 vs 源码稳态基准门 PASS（C1 三格 worst ratio 0.99）+ 镜像级 15 点性能矩阵（C1/2/3/4/8 × 3 尺寸）+ GPU 冒烟/导入探针/生成探针 + 镜像内 auto-warmup 实证。
+- **依赖栈**：torch 2.13.0+mars / triton 3.6.0+mars / flashinfer 0.2.6+mars（含 gdn 状态契约注入）/ hcoplib 0.4.17 / sgl-kernel 0.4.4（纯 Python API 层）/ tilelang 0.1.13+mars（**pip 闭包 = A3 真机验证依赖集**，见 §6）。
+- **SDK 版本要求**：HTHPCC SDK ≥ 3.8.2（最低兼容约束；镜像内组件为对应 SDK 用户态配套）。
+- **验证门禁**：镜像性能门 PASS（镜像稳态 vs 源码稳态，C1 三格 worst ratio 0.99）+ 镜像级 15 点性能矩阵（C1/2/3/4/8 × 3 尺寸）+ GPU 冒烟/导入探针/生成探针 + 镜像内 auto-warmup 实证。
 - **发布**：ACR digest `sha256:d224317e035e174f570d0e5c10d610f464ca7f8b3ef4d4d0f2ec25e1873fb82e`；sglang-mars tag/Release `v1.0.0.1`（附 wheel）；Gitee 已同步。
 
 ## 2. 拉取镜像
@@ -42,11 +50,22 @@ docker run -it \
   bash
 ```
 
-镜像 ENV 已预置（离线与平台门）：`HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1`、`HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3`、`SGLANG_GDN_CHUNK_H_NUM_STAGES=1`、`LD_LIBRARY_PATH`。宿主机需已装配套 Mars 内核驱动（镜像内仅用户态）。
+镜像 ENV 已预置（离线与平台门）：
 
-## 4. 推理服务（以 Qwen4-35B-A3B 为例；换模型按同模式替换路径/flags）
+```text
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1
+SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1
+HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3
+SGLANG_GDN_CHUNK_H_NUM_STAGES=1
+LD_LIBRARY_PATH=<torch/hpcc 用户态组件路径>
+```
 
-容器内启动（A3 口径——**warmup 零参数自动跑**；1.0.0 线图像处理器用 `--image-processor-backend pil`，无需 0.5.23 线的 PLE override）：
+宿主机需已装配套 Mars 内核驱动（镜像内仅用户态）。
+
+## 4. 推理服务
+
+示例模型：Qwen4-35B-A3B（换模型按同模式替换路径/flags）。容器内启动（A3 配置——**warmup 零参数自动跑**；1.0.0 线图像处理器用 `--image-processor-backend pil`，无需 0.5.23 线的 PLE override）：
 
 ```bash
 python -m sglang.launch_server \
@@ -73,14 +92,24 @@ curl -s http://127.0.0.1:30000/v1/chat/completions -H "Content-Type: application
 
 预期输出：`choices[0].message.content` 为连贯续写。镜像内实测 /generate 探针原文：`" Paris. The capital of Germany is Berlin. The capital of Italy is Rome."`（连贯、确定性）。首请求即温级 TTFT（auto-warmup 已消解首调税）。
 
-## 5. 性能测试（C=1，1K-in/1K-out，graph decode ON + MTP——部署口径）
+## 5. 性能测试
 
-镜像内 bench 命令（⑥ 镜像级测试实测所用命令原文；**注意 1.0.x 线模块路径 = `sglang.benchmark.serving`**，与 0.5.23 线的 `sglang.bench_serving` 不同）：
+测试条件：C=1、1K-in/1K-out、graph decode ON + MTP（部署配置）。**注意 1.0.x 线 bench 模块路径 = `sglang.benchmark.serving`**（0.5.23 线为 `sglang.bench_serving`，两线不同）。
+
+镜像内 bench 命令（一参数一行）：
 
 ```bash
-/opt/conda/bin/python -m sglang.benchmark.serving --random-input-len 1024 --random-output-len 1024 \
-  --max-concurrency 1 --num-prompts 1 --backend sglang --host 127.0.0.1 --port 30000 \
-  --dataset-name random --random-range-ratio 1.0 --request-rate inf \
+/opt/conda/bin/python -m sglang.benchmark.serving \
+  --random-input-len 1024 \
+  --random-output-len 1024 \
+  --max-concurrency 1 \
+  --num-prompts 1 \
+  --backend sglang \
+  --host 127.0.0.1 \
+  --port 30000 \
+  --dataset-name random \
+  --random-range-ratio 1.0 \
+  --request-rate inf \
   --dataset-path /mnt/data1/datasets/ShareGPT_V3_unfiltered_cleaned_split.json
 ```
 
@@ -133,15 +162,13 @@ Max ITL (ms):                            27.14
 ==================================================
 ```
 
-解读：C=1 单流 = 145.63 tok/s 输出吞吐、TTFT 135.61 ms、TPOT/ITL ≈ 6.7 ms、MTP accept length 3.96。全并发矩阵（C1/2/3/4/8 × 3 尺寸）CSV 与 raw 日志归档于数据仓 `projects/sglang-mars/data/item85-image-release/`。
-
 ## 6. 注意事项
 
 - **bench CLI 模块路径 = `sglang.benchmark.serving`**（1.0.x 线；0.5.23 线为 `sglang.bench_serving`——两线不同）。
 - **benchmark 包需 datasets 导入守护**（历史镜像构建教训：`benchmark.datasets.__init__` 无条件 import mmmu → 离线镜像无 `datasets` 包时 bench CLI import 即崩；本镜像已含守护修复）。自检：容器内 `python -c "import sglang.benchmark.serving"`。
-- **tilelang 必须在 pip 闭包内**（镜像已含 0.1.13+mars）：缺包时 QSA decode 快速路径**静默回退** torch einsum——itl 慢 ~2.35x（历史镜像构建教训，基准门拦截）。自检：`python -c "import tilelang"`。
+- **tilelang 必须在 pip 闭包内**（镜像已含 0.1.13+mars）：缺包时 QSA decode 快速路径**静默回退** torch einsum——itl 慢 ~2.35x（历史镜像构建教训，被镜像性能门禁拦截）。自检：`python -c "import tilelang"`。
 - **warmup 自动启用、零参数**：启动即跑 prefill_shapes（64..32K 18 形状）；共享/繁忙机逃生口 `--skip-server-warmup`（代价：首真实请求承担 JIT/首调税）。
 - **模型/挂载**：Qwen4-35B-A3B 需 tp=2（~70GB bf16，物理约束）；1.0.0 线 Qwen4 经配置 remap 支持、图像处理器用 `--image-processor-backend pil`。
 - **flashinfer 兼容层**：stub 特性（FP4 量化、TRTLLM MoE、MNNVL 通信等）调用抛 NotImplementedError——核心 LLM 服务路径（triton backend）不依赖。
 - **pynvml 未随镜像**：bench 可选 import（缺失仅告警、不影响服务与基准）。
-- **测试口径**：graphs-OFF / eager 档不在口径内（部署不用）；基准对比 = C=1 调优口径、每条件 3 次×max。
+- **测试范围**：graphs-OFF / eager 配置不在范围内（部署不用）；性能对比 = C=1、每条件 3 次取最高。
