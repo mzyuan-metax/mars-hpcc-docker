@@ -1,5 +1,5 @@
 # =============================================================================
-# sglang-mars — SGLang inference image for Mars HTHPCC GPU (X201)
+# sglang-mars — SGLang inference image for Mars HTHPCC GPU
 #
 # Stack (bottom -> top), fully OFFLINE:
 #   ubuntu:22.04 (offline base, docker load from tar)
@@ -32,7 +32,7 @@ ARG SGLANG_KERNEL_VERSION=0.4.4+mars3.10.2.6.torch2.13.0
 ARG HCOP_LIB_VERSION=0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13
 
 LABEL org.opencontainers.image.title="sglang-mars" \
-      org.opencontainers.image.description="SGLang inference image for Mars HTHPCC GPUs (X201), offline-built" \
+      org.opencontainers.image.description="SGLang inference image for Mars HTHPCC GPUs, offline-built" \
       org.opencontainers.image.vendor="insi-tech" \
       com.insi.hpcc-sdk-version="${HPCC_SDK_VERSION}" \
       com.insi.mars-driver-version="${MARS_DRIVER_VERSION}" \
@@ -144,7 +144,7 @@ RUN chmod +x /usr/local/cuda/bin/nvcc
 #   probing hang; cap it (standard shared-machine setting).
 # SGLANG_GDN_CHUNK_H_NUM_STAGES=1: the GDN (gated delta net / linear attn)
 #   chunk kernel `chunk_gated_delta_rule_fwd_kernel_h_blockdim64` needs
-#   69632B shared memory at the default num_stages=2, exceeding the Mars X201
+#   69632B shared memory at the default num_stages=2, exceeding the Mars GPU
 #   65536B hard limit (no opt-in beyond 64KB). num_stages=1 halves the
 #   pipeline buffers (~38KB) and fits; functional, slightly lower GDN perf.
 ENV HF_HUB_OFFLINE=1 \

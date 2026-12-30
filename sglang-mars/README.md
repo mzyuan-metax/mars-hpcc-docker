@@ -1,6 +1,6 @@
 # sglang-mars 镜像
 
-Mars HTHPCC GPU（X201）上的 SGLang 推理镜像：sglang 0.5.23（Mars 移植线）+
+Mars HTHPCC GPU上的 SGLang 推理镜像：sglang 0.5.23（Mars 移植线）+
 sglang-kernel（纯 Python API 层，编译算子来自 hcoplib）+ pytorch-mars/triton-mars
 + HPCC SDK/驱动用户态 + flashinfer mars 兼容层，全部离线安装。
 
@@ -109,7 +109,7 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
 - **attention backend 必须 triton**：flashinfer attention backend 不可用
   （同上，API 缺口）；
 - **GDN 线性注意力**（Qwen3.5/3.8 hybrid SSM）：镜像 ENV
-  `SGLANG_GDN_CHUNK_H_NUM_STAGES=1` 适配 X201 64KB shared memory 上限
+  `SGLANG_GDN_CHUNK_H_NUM_STAGES=1` 适配 Mars GPU 64KB shared memory 上限
   （默认 num_stages=2 需 68KB 会溢出）；功能正常，GDN 性能略降（见 AGENTS.md 踩坑 9）；
 - **KV-Cache JIT 内核**：`sgl_kernel_jit_kvcache_*` 构建失败时优雅回退非 JIT
   路径（生成不受影响，见 AGENTS.md 踩坑 11）。

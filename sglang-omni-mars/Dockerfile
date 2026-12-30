@@ -1,6 +1,6 @@
 # =============================================================================
 # sglang-omni-mars — SGLang-Omni (multi-stage omni/voice/TTS serving runtime)
-# image for Mars HTHPCC GPU (X201)
+# image for Mars HTHPCC GPU
 #
 # Stack (bottom -> top), fully OFFLINE:
 #   ubuntu:22.04 (offline base, docker load from tar)
@@ -36,7 +36,7 @@ ARG HCOP_LIB_VERSION=0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13
 ARG SGLANG_OMNI_VERSION=0.3.0+sglang.omni0.3.0.hpcc3.10.2.6
 
 LABEL org.opencontainers.image.title="sglang-omni-mars" \
-      org.opencontainers.image.description="SGLang-Omni multi-stage omni/voice/TTS serving runtime image for Mars HTHPCC GPUs (X201), offline-built" \
+      org.opencontainers.image.description="SGLang-Omni multi-stage omni/voice/TTS serving runtime image for Mars HTHPCC GPUs, offline-built" \
       org.opencontainers.image.vendor="insi-tech" \
       com.insi.hpcc-sdk-version="${HPCC_SDK_VERSION}" \
       com.insi.mars-driver-version="${MARS_DRIVER_VERSION}" \

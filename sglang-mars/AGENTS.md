@@ -108,15 +108,15 @@
 9. **GDN 线性注意力内核 shared memory 超限（Qwen3.5/3.8 hybrid SSM 必备修复）**：
    Qwen3.5/3.8 是 hybrid SSM 模型，GDN（gated delta net）路径调用 sglang 自带
    triton FLA 内核 `chunk_gated_delta_rule_fwd_kernel_h_blockdim64`——默认
-   `num_stages=2` 需 **69632B shared memory，超 Mars X201 硬限 65536B**
+   `num_stages=2` 需 **69632B shared memory，超 Mars GPU 硬限 65536B**
    （`shared_memory_per_block_optin` 也是 65536，无 opt-in 余量）→
    `triton.runtime.errors.OutOfResources`，调度器崩溃。修复：ENV
    `SGLANG_GDN_CHUNK_H_NUM_STAGES=1`（流水线缓冲减半 ~38KB，功能正常、
    GDN 性能略降）。该内核配置有 env 旋钮（`SGLANG_GDN_CHUNK_H_BV/NUM_WARPS/
    NUM_STAGES`，chunk_delta_h.py）。**vllm-mars 无此问题**（其 Qwen3.5 GDN 走
    hcoplib 原生算子，非 triton FLA）；fla 0.5.0 移植线（flash-linear-attention-mars）
-   的纯 Triton 路径曾在 X201 验证过——sglang 自带副本的该 variant 配置未对齐
-   X201 smem 限制。
+   的纯 Triton 路径曾在 Mars GPU 验证过——sglang 自带副本的该 variant 配置未对齐
+   Mars GPU smem 限制。
 10. **sglang-kernel JIT 需 cu-bridge nvcc shim**：sglang-kernel 的部分算子
     （`sgl_kernel_jit_*`，如 clamp_position）运行时经 `<CUDA_HOME>/bin/nvcc`
     JIT 编译（toolchain.py `device_compiler_path()` 对 mars 无特例，恒返回

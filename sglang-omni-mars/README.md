@@ -1,6 +1,6 @@
 # sglang-omni-mars 镜像
 
-Mars HTHPCC GPU（X201）上的 SGLang-Omni 镜像：sglang-omni 0.3.0（多阶段
+Mars HTHPCC GPU上的 SGLang-Omni 镜像：sglang-omni 0.3.0（多阶段
 omni/语音/TTS 服务运行时，Mars 移植线）+ **时代匹配宿主 sglang 1.0.0** +
 sglang-kernel + hcoplib + pytorch-mars/triton-mars + HPCC SDK/驱动用户态，
 全部离线安装。
