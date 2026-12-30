@@ -136,7 +136,7 @@
 | 组件 | 版本 | 备注 |
 |------|------|------|
 | ubuntu | 22.04 | 离线包（crane pull amd64） |
-| HPCC SDK | 3.10.2.6 | 构建机 `/mnt/data1/pkgs/X201/hpcc-sdk-3.10.2.6` |
+| HPCC SDK | 3.10.2.6 | 构建机物料目录（build.sh 自动探测 `hpcc-sdk-3.10.2.6`；型号子目录名不硬编码） |
 | Mars 驱动 | 3.100.2 | umd |
 | torch | 2.13.0+mars3.10.2.6 | cp312 |
 | triton | 3.6.0+mars3.10.2.6torch2.13 | cp312 |

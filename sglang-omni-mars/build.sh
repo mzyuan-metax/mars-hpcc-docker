@@ -45,8 +45,11 @@ BASE_IMAGE="${BASE_IMAGE:-ubuntu:22.04}"
 # --------------------------- 物料路径（构建机） ------------------------------
 MATERIALS_HOME="${MATERIALS_HOME:-$HOME/mars-hpcc-docker-materials}"
 CONDA_TAR="${CONDA_TAR:-/mnt/data1/pkgs/${HPCC_SDK_VERSION}/.layerspec/conda-py312-x86_64.tar}"
-DRIVER_RUN="${DRIVER_RUN:-/mnt/data1/pkgs/X201/mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run}"
-SDK_DIR="${SDK_DIR:-/mnt/data1/pkgs/X201/hpcc-sdk-${HPCC_SDK_VERSION}}"
+# 物料根目录（其下按 GPU 型号分子目录；型号目录名不在仓库内硬编码——红线泛称化。
+# 默认自动探测物料文件；亦可直接以 DRIVER_RUN/SDK_DIR 环境变量指定覆盖）
+PKGS_ROOT="${PKGS_ROOT:-/mnt/data1/pkgs}"
+DRIVER_RUN="${DRIVER_RUN:-$(find "$PKGS_ROOT" -maxdepth 2 -name "mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run" 2>/dev/null | head -1)}"
+SDK_DIR="${SDK_DIR:-$(find "$PKGS_ROOT" -maxdepth 2 -type d -name "hpcc-sdk-${HPCC_SDK_VERSION}" 2>/dev/null | head -1)}"
 WHEELS_DIR="${WHEELS_DIR:-${MATERIALS_HOME}/wheels}"
 SGLANG_WHEELS_DIR="${SGLANG_WHEELS_DIR:-${MATERIALS_HOME}/sglang-wheels}"
 OMNI_WHEELS_DIR="${OMNI_WHEELS_DIR:-${MATERIALS_HOME}/omni-sglang-wheels}"
