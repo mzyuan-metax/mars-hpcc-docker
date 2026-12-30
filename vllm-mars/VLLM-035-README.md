@@ -1,12 +1,17 @@
 # VLLM-035-README — vllm-mars 0.35 线镜像（RC200022）
 
-> vllm-mars 0.35 发布线镜像（RC200022，2026-12-20 发布 ACR）的版本说明。
-> 六节结构按 mars-hpcc-docker §9.1 发布镜像文档规范。构建/发布流程与台账见
-> 本目录 `AGENTS.md` 与根 `AGENTS.md`。
+## 发布记录
+
+| 项目 | 日期/内容 |
+|------|-----------|
+| 镜像构建 | 2026-12-20 |
+| ACR 发布 | 2026-12-20（13 层，digest 见 §2） |
+| 发布验证 | GPU 冒烟 + 导入探针 + CLI + 生成 e2e（Qwen3.5-4B TP=1，GEN_E2E_OK）+ 媒体扩展探针 |
+| 状态 | 已发布（0.35 线；0.36 线见 `VLLM-036-README.md`） |
 
 ## 1. 版本特性
 
-- **基线**：vLLM 0.35.0（host empty 构建）+ vllm_mars 0.35.0 平台插件 +
+- **版本核心**：vLLM 0.35.0（host empty 构建）+ vllm_mars 0.35.0 平台插件 +
   hcoplib 算子库 + pytorch-mars/triton-mars，全部离线安装，单镜像部署 LLM 推理服务。
 - **高性能配置**：torch.compile + CUDA graphs（默认，非 enforce_eager）；
   内置 MTP 的模型可启用 MTP 投机解码（`--speculative-config`）。
@@ -14,13 +19,12 @@
   依赖已在镜像内补齐（libjpeg/libpng/libxcb/libfreetype + ffmpeg 库路径）。
 - **可编译环境**：gcc/g++/make/libc6-dev 工具链层（triton-mars 运行时 JIT
   编译 host C 模块必需）。
-- **全离线**：`HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` /
-  `VLLM_USE_RUST_FRONTEND=0` 已入镜像 ENV；模型权重需预先下载挂载。
+- **全离线**：离线 ENV 已内置（见 §3）；模型权重需预先下载挂载。
 - **发布验证**（2026-12-20）：GPU 冒烟（torch matmul）+ 导入探针（版本与 tag
   一致，`vllm.platform_plugins` 含 `mars`）+ CLI rc=0 + 生成 e2e
   （Qwen3.5-4B TP=1，GEN_E2E_OK）+ TORCHCODEC_OK / TORCHVISION_IO_OK。
 
-组件版本矩阵：
+组件版本一览：
 
 | 组件 | 版本 |
 |------|------|
@@ -75,7 +79,9 @@ docker run -it --rm \
 
 # GPU 冒烟（判过：matmul 数值正常）
 docker run --rm \
-  --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/htcd \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022 \
   python -c "
@@ -83,14 +89,22 @@ import torch; assert torch.cuda.is_available()
 x = torch.randn(256,256,device='cuda'); print('GPU matmul ok:', float((x@x).sum()))"
 ```
 
+镜像内置环境变量（无需手动设置）：
+
+```text
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1
+VLLM_USE_RUST_FRONTEND=0
+HPCC_PATH=/opt/hpcc
+LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-libs:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib:/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib
+```
+
 关键说明：
 
 - `--shm-size` ≥ 16g（默认 64MB 不够，torch 使用 /dev/shm 快照）；
 - 单卡部署：只挂一个渲染节点（如 `--device /dev/dri/renderD128`）并用
   `-e CUDA_VISIBLE_DEVICES=0` 选卡；
-- 只传 `/dev/htcd` 不传渲染节点会报 CUDA driver initialization failed；
-- 镜像内已设离线 ENV（`HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE`/
-  `VLLM_USE_RUST_FRONTEND=0`）与完整 `LD_LIBRARY_PATH`，无需额外注入。
+- 只传 `/dev/htcd` 不传渲染节点会报 CUDA driver initialization failed。
 
 ## 4. 推理服务
 
@@ -99,19 +113,20 @@ x = torch.randn(256,256,device='cuda'); print('GPU matmul ok:', float((x@x).sum(
 ```bash
 docker run -d --name vllm-serve \
   --device /dev/htcd \
-  --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   -v /path/to/models:/models \
   -p 8000:8000 \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022 \
   vllm serve /models/Qwen4-35B-A3B \
-    --served-model-name qwen4 \
-    --tensor-parallel-size 2 \
-    --max-model-len 8192 \
-    --gpu-memory-utilization 0.90 \
-    --trust-remote-code \
-    --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
-    --port 8000
+  --served-model-name qwen4 \
+  --tensor-parallel-size 2 \
+  --max-model-len 8192 \
+  --gpu-memory-utilization 0.90 \
+  --trust-remote-code \
+  --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
+  --port 8000
 ```
 
 服务就绪（`/health` 返回 200）后验证：
@@ -127,15 +142,15 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 
 ## 5. 性能测试
 
-**历史版本数据未存**：本镜像发布时（2026-12-20）的验证门禁为生成 e2e
-（Qwen3.5-4B TP=1），未做容器内 C1 1K/1K 并发基准；镜像容器内 C1 1K/1K
+**历史版本数据未存**：本镜像发布时（2026-12-20）的验证项为生成 e2e
+（Qwen3.5-4B TP=1），未做容器内 C1 1K/1K 基准测试；镜像容器内 C1 1K/1K
 历史数据未存档。
 
-参考口径（非容器内数据）：同版本线宿主机 venv（vllm035-venv，0.35.0 线，
-2026-12-26）性能矩阵部分完成，其中 Qwen3.5-4B TP=1 C1 1024×1024（text，
-graphs ON + MTP）终端输出摘录：
+参考数据（非本镜像容器内实测）：同版本线宿主机 Python 环境（vllm035-venv，
+0.35.0 线，2026-12-26）性能实测，其中 Qwen3.5-4B TP=1、C1、1024×1024
+（text 通道，CUDA graphs ON + MTP）终端输出摘录：
 
-```
+```text
 ============ Serving Benchmark Result ============
 Successful requests:                     1
 Failed requests:                         0
@@ -159,15 +174,21 @@ Acceptance length:                       2.96
 ==================================================
 ```
 
-> 上述为宿主机 venv 口径（与镜像同版本线组件），仅供量级参考；正式复现
-> 请在容器内按本节命令重跑。复跑命令（容器内，serve 已按 §4 启动）：
+> 上述数据来自宿主机 Python 环境（与镜像同版本线组件），仅供量级参考；
+> 复现请在容器内执行以下命令（serve 已按 §4 启动）：
 
 ```bash
-vllm bench serve --host 127.0.0.1 --port 8000 \
+vllm bench serve \
+  --host 127.0.0.1 \
+  --port 8000 \
   --endpoint /v1/completions \
-  --model /models/Qwen3.5-4B --dataset-name random \
-  --random-input-len 1024 --random-output-len 1024 \
-  --max-concurrency 1 --num-prompts 1 --ignore-eos
+  --model /models/Qwen3.5-4B \
+  --dataset-name random \
+  --random-input-len 1024 \
+  --random-output-len 1024 \
+  --max-concurrency 1 \
+  --num-prompts 1 \
+  --ignore-eos
 ```
 
 ## 6. 注意事项
@@ -179,9 +200,8 @@ vllm bench serve --host 127.0.0.1 --port 8000 \
   的 hub-kernel 拉取已用 `USE_HUB_KERNELS=NO` 规避（omni 线镜像内置；本
   镜像部署 transformers 原生模型时如遇 orchestrator 报错可同样注入该 ENV）；
 - 高性能配置 = torch.compile + CUDA graphs（默认）；`--enforce-eager` 仅
-  用于调试，性能口径不采 eager；
-- 低并发首请求 TTFT 偏高属冷启动伪影（JIT/图捕获首触代价），基准取数建议
-  预热后多 run 取 max；
+  用于调试，性能测试不采 eager 配置；
+- 低并发首请求 TTFT 偏高属冷启动开销（JIT/图捕获首触代价），建议预热后多跑几次、取最大值作为结果；
 - 停止服务请按进程/容器正常删除，避免 GPU 上下文残留（`docker rm -f` 后
   用宿主机 `ht-smi` 复核显存归零）；
 - 多模态/diffusion 负载请使用 `vllm-omni-mars` 派生镜像（见

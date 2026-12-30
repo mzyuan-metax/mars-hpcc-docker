@@ -1,9 +1,13 @@
 # VLLM-OMNI-035-README — vllm-omni-mars 0.35 线镜像（RC200027）
 
-> vllm-omni-mars 0.35 发布线镜像（RC200027，2026-12-20 发布 ACR）的版本说明。
-> 派生镜像：基于 vllm-mars 0.35 线镜像叠加多模态 Omni 栈。六节结构按
-> mars-hpcc-docker §9.1 发布镜像文档规范。构建/发布流程与台账见本目录
-> `AGENTS.md` 与根 `AGENTS.md`。
+## 发布记录
+
+| 项目 | 日期/内容 |
+|------|-----------|
+| 镜像构建 | 2026-12-20 |
+| ACR 发布 | 2026-12-20（16 层，digest 见 §2） |
+| 发布验证 | 构建时验证 + 容器探针全绿 + diffusion e2e（MiniMax-H3-Image t2i 1024×1024，DIFF_E2E_OK） |
+| 状态 | 已发布（0.35 线；派生镜像，基础为 vllm-mars 0.35） |
 
 ## 1. 版本特性
 
@@ -21,11 +25,11 @@
   HtsmlHpccPlatform、torchcodec）+ **diffusion e2e 通过**
   （MiniMax-H3-Image 容器内 t2i 1024×1024，DIFF_E2E_OK）。
 
-组件版本矩阵（相对基础镜像的增量）：
+组件版本一览（相对基础镜像的增量）：
 
 | 组件 | 版本 |
 |------|------|
-| 基础 | vllm-mars 0.35 线镜像（组件矩阵见 `../vllm-mars/VLLM-035-README.md`） |
+| 基础 | vllm-mars 0.35 线镜像（组件版本一览见 `../vllm-mars/VLLM-035-README.md`） |
 | vllm_omni | 0.35.0rc1+hpcc3.10.2.6.torch2.13.0 |
 | vllm_omni_mars | 0.35.0+g1b0ec5b.hpcc3.10.2.6.torch2.13.0（含缓存 patch 最终版） |
 | 闭包增量 | 132 pin（requirements-omni.txt，真机 omni035 venv 差集） |
@@ -76,30 +80,38 @@ print(version('vllm_omni'), version('vllm_omni_mars'))
 print([str(e.name) for e in entry_points(group='vllm_omni.platform_plugins')])"
 ```
 
-关键 ENV（镜像内已设，无需注入）：`USE_HUB_KERNELS=NO`
-（transformers 5.x hub-kernel 离线拉取在 mars 上会崩，必须关闭）+
-`HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1`（继承自基础镜像）。
+镜像内置环境变量（无需手动设置）：
+
+```text
+USE_HUB_KERNELS=NO
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1
+```
+
+> `USE_HUB_KERNELS=NO`：transformers 5.x 的 hub-kernel 离线拉取在 mars 上
+> 会崩溃，必须关闭（镜像已内置）。
 
 ## 4. 推理服务
 
 **LLM 服务**（继承基础镜像能力，示例 Qwen4-35B-A3B 双卡 TP=2，与
-`../vllm-mars/VLLM-035-README.md` §4 同口径）：
+`../vllm-mars/VLLM-035-README.md` §4 同配置）：
 
 ```bash
 docker run -d --name omni-serve \
   --device /dev/htcd \
-  --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   -v /path/to/models:/models \
   -p 8000:8000 \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027 \
   vllm serve /models/Qwen4-35B-A3B \
-    --served-model-name qwen4 \
-    --tensor-parallel-size 2 \
-    --max-model-len 8192 \
-    --gpu-memory-utilization 0.90 \
-    --trust-remote-code \
-    --port 8000
+  --served-model-name qwen4 \
+  --tensor-parallel-size 2 \
+  --max-model-len 8192 \
+  --gpu-memory-utilization 0.90 \
+  --trust-remote-code \
+  --port 8000
 ```
 
 **多模态/diffusion 服务**（本镜像特有的定位；示例 MiniMax-H3-Image 文生图，
@@ -110,15 +122,19 @@ docker run -d --name omni-serve \
 ```bash
 docker run -d --name omni-diffusion \
   --device /dev/htcd \
-  --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   -v /path/to/models:/models \
   -p 8000:8000 \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-omni-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200027 \
-  vllm-omni serve /models/MiniMax-H3-Image --omni \
+  vllm-omni serve /models/MiniMax-H3-Image \
+  --omni \
   --num-gpus 1 \
   --diffusion-offload-config '{"mode":"layer","components":["dit","text_encoder"]}' \
-  --enforce-eager --trust-remote-code --init-timeout 3600 \
+  --enforce-eager \
+  --trust-remote-code \
+  --init-timeout 3600 \
   --port 8000
 ```
 
@@ -133,15 +149,15 @@ curl -s http://127.0.0.1:8000/v1/images/generations \
 
 ## 5. 性能测试
 
-**历史版本数据未存（C1 1K/1K 口径）**：本镜像为多模态/diffusion 镜像，
-发布验证门禁为 diffusion e2e 与容器探针，未做 LLM 并发基准；镜像容器内
-C1 1K/1K 历史数据未存档。LLM 性能参考口径见
+**历史版本数据未存（C1 1K/1K）**：本镜像为多模态/diffusion 镜像，发布
+验证为 diffusion e2e 与容器探针，未做 LLM 并发基准测试；镜像容器内
+C1 1K/1K 历史数据未存档。LLM 性能参考数据见
 `../vllm-mars/VLLM-035-README.md` §5（基础镜像同栈）。
 
-diffusion e2e 实测（发布验证记录，来源：根 `AGENTS.md` §7 发布台账
+diffusion e2e 实测（发布验证记录，来源：根 `AGENTS.md` §7 发布记录
 2026-12-20 行，MiniMax-H3-Image 容器内 t2i）：
 
-```
+```text
 DIFF_E2E_OK
 - /health 200（就绪 ~2.3 min）
 - t2i 1024×1024 PNG 3.1 MB
@@ -164,7 +180,7 @@ DIFF_E2E_OK
 - MiniMax-Music3 单卡默认部署配置在 64 GiB 卡不可用（stage-1 显存预算
   不足）→ 用双卡部署配置；流式输出为 SSE（`speech.audio.delta` base64
   分块），客户端需解析拼接；
-- `USE_HUB_KERNELS=NO` 必须保持关闭态拉取（镜像 ENV 已设）；
+- `USE_HUB_KERNELS=NO` 必须保持（镜像 ENV 已内置，勿覆盖为开启）；
 - 音频模型依赖 soundfile 自带 libsndfile（manylinux wheel 已捆绑），
   无需额外系统库；
 - 宿主机必须已装配套 Mars 内核驱动；设备节点按宿主机实际确认；停止服务

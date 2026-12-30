@@ -1,28 +1,34 @@
 # VLLM-036-README — vllm-mars 0.36 线镜像（RC270015，当前主力）
 
-> vllm-mars 0.36 发布线镜像（RC270015，2026-12-27 推送 ACR）的版本说明。
-> 当前 vllm-mars 主力镜像。六节结构按 mars-hpcc-docker §9.1 发布镜像文档规范。
-> 构建/发布流程与台账见本目录 `AGENTS.md` 与根 `AGENTS.md`；0.36 线
-> Dockerfile 随 vLLM-mars 仓 `v0.36.0-dev` 分支 `mars/docker/` 维护
-> （本仓 `vllm-mars/` 目录保留 0.35 线定义 + deb 工具包来源）。
+## 发布记录
+
+| 项目 | 日期/内容 |
+|------|-----------|
+| 镜像构建 | 2026-12-27 |
+| ACR 发布 | 2026-12-27 14:17（digest 见 §2） |
+| 性能实测 | 2026-12-27（见 §5） |
+| 状态 | 当前主力镜像（0.35 线见 `VLLM-035-README.md`） |
 
 ## 1. 版本特性
 
-- **基线**：vLLM 0.36.0（host empty 构建）+ vllm_mars 0.36.0 平台插件 +
+- **版本核心**：vLLM 0.36.0（host empty 构建）+ vllm_mars 0.36.0 平台插件 +
   hcoplib 0.4.18 + eco 内核（13 件）+ meteorjson，闭包 141 pin 精确锁定。
 - **Qwen4-35B-A3B 全链路打通**：Qwen4MoeForConditionalGeneration 生产名
   注册、QSA 稀疏分页注意力、MTP 投机解码（0.36 原生拒绝采样）——双卡
-  TP=2 完整 serve + 基准验证在案。
+  TP=2 完整服务与基准测试在案。
 - **Qwen3.8-27B**（VLM + 内置 MTP，GDN 线性注意力 + 全注意力混合）tp1
   基准与生成 e2e 通过。
-- **新打包规范合规**：`WORKDIR /workspace`（进容器即工作目录）；全离线
-  （`HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE`/`VLLM_USE_RUST_FRONTEND=0`）。
+- **打包规范合规**：`WORKDIR /workspace`（进容器即工作目录）；全离线
+  （离线 ENV 见 §3）。
+- **Dockerfile 位置**：0.36 线 Dockerfile 随 vLLM-mars 仓 `v0.36.0-dev`
+  分支 `mars/docker/` 维护（本仓 `vllm-mars/` 目录保留 0.35 线定义 +
+  deb 工具包来源）。
 - **发布验证**（2026-12-27）：构建时验证 + 无卡探针 + GPU 冒烟 +
   Qwen3.8-27B tp1（bench 24/25 指标 |Δ|≤5% + gen_e2e OK）+
-  Qwen4-35B-A3B tp2（深预热定界 PASS：c1 ±1.3% / c8 ±4% / c16 -5.6% /
-  c64 +15.8% / 256x256 -0.8%，低并发偏差 = 首触伪影已定界）。
+  Qwen4-35B-A3B tp2（深预热复测通过：c1 ±1.3% / c8 ±4% / c16 -5.6% /
+  c64 +15.8% / 256x256 -0.8%，低并发偏差为冷启动开销，已确认非栈回归）。
 
-组件版本矩阵：
+组件版本一览：
 
 | 组件 | 版本 |
 |------|------|
@@ -66,7 +72,7 @@ Mars 平台 GPU 直通**不用 `--gpus`**（docker 无 GPU runtime），需显�
 设备节点清单在每台宿主机确认：`ls /dev/htcd* /dev/dri/`。
 
 ```bash
-# 2×Mars GPU 宿主机示例（交互 shell；WORKDIR /workspace，进入即工作目录）
+# 2×Mars GPU 宿主机示例（交互 shell；进入后工作目录 /workspace）
 docker run -it --rm \
   --device /dev/htcd \
   --device /dev/dri/renderD128 \
@@ -76,7 +82,9 @@ docker run -it --rm \
 
 # GPU 冒烟（判过：matmul 数值正常）
 docker run --rm \
-  --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/htcd \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015 \
   python -c "
@@ -84,14 +92,26 @@ import torch; assert torch.cuda.is_available()
 x = torch.randn(256,256,device='cuda'); print('GPU matmul ok:', float((x@x).sum()))"
 ```
 
+镜像内置环境变量（无需手动设置）：
+
+```text
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1
+VLLM_USE_RUST_FRONTEND=0
+USE_PRECOMPILED_KERNEL=1
+VLLM_WORKER_MULTIPROC_METHOD=spawn
+HTCC_TOOLCHAIN_PROGRAM_TIMEOUT=3
+HPCC_PATH=/opt/hpcc
+LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-libs:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/lib:/opt/hpcc/ucx/lib:/opt/htdriver/lib:/opt/hpcc/htgpu_llvm/lib:/opt/hpcc/ffmpeg/lib:/opt/hpcc/ffmpeg/thirdparty/lib
+```
+
 关键说明：
 
 - `--shm-size` ≥ 16g（默认 64MB 不够，torch 使用 /dev/shm 快照）；
 - 单卡部署：只挂一个渲染节点（如 `--device /dev/dri/renderD128`）并用
   `-e CUDA_VISIBLE_DEVICES=0` 选卡；
-- 镜像内已设离线 ENV 与完整 `LD_LIBRARY_PATH`（含 ffmpeg 库路径，
-  torchcodec/torchvision.io 可用），无需额外注入；
-- 镜像自带 gcc/g++/make 工具链层（triton-mars 运行时 JIT 必需，勿删）。
+- 镜像自带 gcc/g++/make 工具链层（triton-mars 运行时 JIT 必需，勿删）；
+- `LD_LIBRARY_PATH` 已含 ffmpeg 库路径（torchcodec/torchvision.io 可用）。
 
 ## 4. 推理服务
 
@@ -101,19 +121,20 @@ TP=2；模型路径按实际替换）：
 ```bash
 docker run -d --name vllm-serve \
   --device /dev/htcd \
-  --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --device /dev/dri/renderD128 \
+  --device /dev/dri/renderD129 \
   --shm-size=16g \
   -v /path/to/models:/models \
   -p 8000:8000 \
   registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015 \
   vllm serve /models/Qwen4-35B-A3B \
-    --served-model-name qwen4 \
-    --tensor-parallel-size 2 \
-    --max-model-len 8192 \
-    --gpu-memory-utilization 0.90 \
-    --trust-remote-code \
-    --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
-    --port 8000
+  --served-model-name qwen4 \
+  --tensor-parallel-size 2 \
+  --max-model-len 8192 \
+  --gpu-memory-utilization 0.90 \
+  --trust-remote-code \
+  --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
+  --port 8000
 ```
 
 服务就绪（`/health` 返回 200）后验证：
@@ -129,29 +150,34 @@ Qwen3.8-27B 单卡（tp1）注意：GDN/Mamba cache 预算约束下默认
 
 ## 5. 性能测试
 
-**口径**：C=1、输入/输出 1024×1024（1K/1K）、graph ON（torch.compile +
-CUDA graphs，非 enforce_eager）、MTP 投机解码启用（`num_speculative_tokens=2`）、
-Qwen4-35B-A3B TP=2、`--max-model-len 8192`、`--gpu-memory-utilization 0.90`、
-镜像容器内（RC270015）、2026-12-27 深预热定界批次（预热序列
-c1→c2→c4→c8→c16，对齐基线矩阵预热序）。
+测量条件：真机 Mars GPU 双卡（TP=2）、容器内执行、C=1 单流、输入/输出
+1024×1024、CUDA graphs ON（torch.compile，非 enforce_eager）、MTP 投机解码
+启用（`num_speculative_tokens=2`）、模型 Qwen4-35B-A3B、
+`--max-model-len 8192`、`--gpu-memory-utilization 0.90`、2026-12-27 实测
+（服务启动后按 c1→c2→c4→c8→c16 序列预热）、镜像 RC270015。
 
-serve 启动命令见 §4；容器内基准命令：
+serve 启动命令见 §4。容器内执行命令：
 
 ```bash
-vllm bench serve --host 127.0.0.1 --port 8000 \
+vllm bench serve \
+  --host 127.0.0.1 \
+  --port 8000 \
   --endpoint /v1/completions \
-  --model /models/Qwen4-35B-A3B --dataset-name random \
-  --random-input-len 1024 --random-output-len 1024 \
-  --max-concurrency 1 --num-prompts 1 --ignore-eos \
-  --save-result --result-dir /bench --result-filename /bench/c1_1024x1024.json
+  --model /models/Qwen4-35B-A3B \
+  --dataset-name random \
+  --random-input-len 1024 \
+  --random-output-len 1024 \
+  --max-concurrency 1 \
+  --num-prompts 1 \
+  --ignore-eos \
+  --save-result \
+  --result-dir /bench \
+  --result-filename /bench/c1_1024x1024.json
 ```
 
-终端真实输出（数据取自该 run 的 `--save-result` 原始 JSON，数值原样转录；
-来源：0.36 镜像制作线工作目录
-`docker-036/results_qwen4_tp2_deepwarm/Qwen4-35B-A3B_tp2_io1024x1024_c1_text.json`，
-run 时间戳 20261227-050926）：
+终端输出（数值为该 run `--save-result` 原始输出逐字段转录，来源见下）：
 
-```
+```text
 ============ Serving Benchmark Result ============
 Successful requests:                     1
 Failed requests:                         0
@@ -184,10 +210,10 @@ Verified tokens:                         682
 ==================================================
 ```
 
-> 说明：该批次终端 transcript 未单独存档，上表为 `--save-result` 原始输出
-> 的字段级原样转录（来源路径如上，可复核）。与 0.36 基线矩阵同配置格
-> （182.4 tok/s）偏差 -1.3%，判定 PASS（深预热定界结论）。输入 tokens
-> 915 为 random 数据集 1024 目标长度下的实际采样值。
+> 数据来源：`docker-036/results_qwen4_tp2_deepwarm/Qwen4-35B-A3B_tp2_io1024x1024_c1_text.json`
+> （run 时间戳 20261227-050926，镜像 RC270015）；该批次终端记录未单独存档，
+> 上表为原始输出字段级转录，可按来源路径复核。输入 tokens 915 为 random
+> 数据集 1024 目标长度下的实际采样值。
 
 ## 6. 注意事项
 
@@ -199,8 +225,8 @@ Verified tokens:                         682
 - **`vllm bench serve` 结果落盘后进程可能不退出**：htkw 队列拆除重试争用
   （驱动层已知行为，与客户端代码无关）——基准脚本采用「结果文件出现即按
   PID kill」对策，勿用 `pkill -f`；
-- **低并发首请求 TTFT 偏高 = 冷启动伪影**（JIT/图捕获首触代价）：基准取数
-  建议预热后多 run 取 max，报告区分冷启动与稳态；
+- **低并发首请求 TTFT 偏高 = 冷启动开销**（JIT/图捕获首触代价）：建议预热后
+  多跑几次、取最大值作为结果，报告区分冷启动与稳态；
 - Qwen3.8-27B 单卡须 `--max-num-seqs 24`（Mamba cache block 预算）；
 - 宿主机必须已装配套 Mars 内核驱动；设备节点按宿主机实际确认；
 - 全离线设计：模型权重需预先挂载；
