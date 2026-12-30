@@ -1,5 +1,5 @@
 # =============================================================================
-# llamacpp-mars — llama.cpp inference image for Mars HTHPCC GPU (X201)
+# llamacpp-mars — llama.cpp inference image for Mars HTHPCC GPU
 #
 # Stack (bottom -> top), fully OFFLINE:
 #   ubuntu:22.04 (offline base, docker load from tar)
@@ -26,7 +26,7 @@ ARG MARS_DRIVER_VERSION=3.100.2
 ARG LLAMA_VERSION=1.2.0
 
 LABEL org.opencontainers.image.title="llamacpp-mars" \
-      org.opencontainers.image.description="llama.cpp inference image for Mars HTHPCC GPUs (X201), offline-built" \
+      org.opencontainers.image.description="llama.cpp inference image for Mars HTHPCC GPUs, offline-built" \
       org.opencontainers.image.vendor="insi-tech" \
       com.insi.hpcc-sdk-version="${HPCC_SDK_VERSION}" \
       com.insi.mars-driver-version="${MARS_DRIVER_VERSION}" \
@@ -91,7 +91,7 @@ COPY llama-bin/ /opt/llama/
 # ---- 5) build-time sanity check (no GPU needed) ----
 RUN llama-cli --version
 
-# GPU runtime (device nodes per host; 2×X201 example):
+# GPU runtime (device nodes per host; Mars GPU host example):
 #   docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
 #     --shm-size=16g -v /path/models:/models <image> \
 #     llama-server -m /models/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M.gguf \

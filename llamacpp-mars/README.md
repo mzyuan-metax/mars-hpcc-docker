@@ -1,6 +1,6 @@
 # llamacpp-mars 镜像
 
-Mars HTHPCC GPU（X201）上的 llama.cpp 推理镜像（GGUF 模型，单卡/多卡）：
+Mars HTHPCC GPU 上的 llama.cpp 推理镜像（GGUF 模型，单卡/多卡）：
 llama.cpp 1.2.0（GGML_USE_HIP + GGML_USE_HPCC 双宏 shim 移植，Qwen4-35B-A3B
 端到端验证通过）预编译二进制 + Mars 驱动用户态 + HPCC SDK 运行库，全离线。
 
@@ -68,7 +68,7 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
    （对拍时 stderr 分离）；
 3. **目标模型 e2e**：Qwen4-35B-A3B Q4_K_M `llama-cli -ngl 99` 输出合理 +
    `llama-bench` 记录（基线 pp512 1472.84 t/s、tg128 30.54 t/s）；
-4. **设备日志核对**：`Mars X201, HPCC (CDNA3-compat 0x942), Wave Size: 64`、
+4. **设备日志核对**：设备行含 `HPCC (CDNA3-compat 0x942), Wave Size: 64`、
    层全部 offload。
 
 ## 已知限制
