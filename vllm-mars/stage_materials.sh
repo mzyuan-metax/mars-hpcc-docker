@@ -8,9 +8,11 @@
 #
 # 规范物料位置（可用环境变量覆盖）:
 #   CONDA_TAR   /mnt/data1/pkgs/<SDK>/.layerspec/conda-py312-x86_64.tar
-#   DRIVER_RUN  /mnt/data1/pkgs/X201/mars-driver-<ver>-deb-x86_64.run
-#   SDK_DIR     /mnt/data1/pkgs/X201/hpcc-sdk-<ver>/
+#   DRIVER_RUN  /mnt/data1/pkgs/<GPU 型号子目录>/mars-driver-<ver>-deb-x86_64.run
+#   SDK_DIR     /mnt/data1/pkgs/<GPU 型号子目录>/hpcc-sdk-<ver>/
 #   WHEELS_DIR  ~/mars-hpcc-docker-materials/wheels/
+# GPU 型号子目录默认自动探测（包含当前驱动包的子目录），可显式指定
+# PKGS_SUBDIR（与 build.sh 同逻辑）。
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -18,9 +20,23 @@ cd "$(dirname "$0")"
 HPCC_SDK_VERSION="${HPCC_SDK_VERSION:-3.10.2.6}"
 MARS_DRIVER_VERSION="${MARS_DRIVER_VERSION:-3.100.2}"
 MATERIALS_HOME="${MATERIALS_HOME:-$HOME/mars-hpcc-docker-materials}"
-CONDA_TAR="${CONDA_TAR:-/mnt/data1/pkgs/${HPCC_SDK_VERSION}/.layerspec/conda-py312-x86_64.tar}"
-DRIVER_RUN="${DRIVER_RUN:-/mnt/data1/pkgs/X201/mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run}"
-SDK_DIR="${SDK_DIR:-/mnt/data1/pkgs/X201/hpcc-sdk-${HPCC_SDK_VERSION}}"
+PKGS_ROOT="${PKGS_ROOT:-/mnt/data1/pkgs}"
+CONDA_TAR="${CONDA_TAR:-${PKGS_ROOT}/${HPCC_SDK_VERSION}/.layerspec/conda-py312-x86_64.tar}"
+if [ -z "${PKGS_SUBDIR:-}" ]; then
+    for d in "$PKGS_ROOT"/*/; do
+        if [ -e "${d}mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run" ]; then
+            PKGS_SUBDIR="$(basename "$d")"
+            break
+        fi
+    done
+fi
+if [ -z "${PKGS_SUBDIR:-}" ] && { [ -z "${DRIVER_RUN:-}" ] || [ -z "${SDK_DIR:-}" ]; }; then
+    echo "[stage] 无法在 ${PKGS_ROOT} 下探测 GPU 型号子目录；请显式指定" >&2
+    echo "        PKGS_SUBDIR，或给 DRIVER_RUN/SDK_DIR 全路径" >&2
+    exit 1
+fi
+DRIVER_RUN="${DRIVER_RUN:-${PKGS_ROOT}/${PKGS_SUBDIR}/mars-driver-${MARS_DRIVER_VERSION}-deb-x86_64.run}"
+SDK_DIR="${SDK_DIR:-${PKGS_ROOT}/${PKGS_SUBDIR}/hpcc-sdk-${HPCC_SDK_VERSION}}"
 WHEELS_DIR="${WHEELS_DIR:-${MATERIALS_HOME}/wheels}"
 
 mkdir -p materials

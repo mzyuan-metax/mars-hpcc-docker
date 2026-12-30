@@ -1,6 +1,6 @@
 """vllm-mars 镜像生成 e2e — TP=2 变体（12-17 真机已验证拓扑）。
 
-与 gen_e2e.py 相同，但 tensor_parallel_size=2（2×X201）。
+与 gen_e2e.py 相同，但 tensor_parallel_size=2（2×Mars GPU）。
 若 TP=1 在 mars 栈上段错误（HCCL 单卡初始化路径已知问题候选），
 用本变体做 e2e 门禁。
 """

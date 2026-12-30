@@ -1,5 +1,5 @@
 # =============================================================================
-# vllm-mars — vLLM inference image for Mars HTHPCC GPU (X201)
+# vllm-mars — vLLM inference image for Mars HTHPCC GPU
 #
 # Stack (bottom -> top), fully OFFLINE:
 #   ubuntu:22.04 (offline base, docker load from tar)
@@ -27,7 +27,7 @@ ARG VLLM_MARS_VERSION=0.35.0+g17de166.hpcc3.10.2.6.torch2.13.0
 ARG HCOP_LIB_VERSION=0.4.17+gd534fe3.hpcc3.10.2.6.torch2.13
 
 LABEL org.opencontainers.image.title="vllm-mars" \
-      org.opencontainers.image.description="vLLM inference image for Mars HTHPCC GPUs (X201), offline-built" \
+      org.opencontainers.image.description="vLLM inference image for Mars HTHPCC GPUs, offline-built" \
       org.opencontainers.image.vendor="insi-tech" \
       com.insi.hpcc-sdk-version="${HPCC_SDK_VERSION}" \
       com.insi.mars-driver-version="${MARS_DRIVER_VERSION}" \

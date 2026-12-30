@@ -5,8 +5,8 @@
 
 ## 1. 构建决策记录
 
-- **基础镜像选 ubuntu:22.04 而非 MetaX hpcc-pytorch 社区镜像**：社区镜像绑定
-  cr.metax-tech.com 私有仓库（离线/公开环境不可达），且自带 torch 2.10 + SDK
+- **基础镜像选 ubuntu:22.04 而非厂商社区镜像**：厂商社区镜像绑定
+  厂商私有仓库（离线/公开环境不可达），且自带 torch 2.10 + SDK
   3.10.2.2 旧栈；从裸 ubuntu 起建可完全自主控制每一层版本，物料全部来自
   `/mnt/data1/pkgs` 官方发布包。
 - **Python 3.12 用 conda 发行包**（`.layerspec/conda-py312-x86_64.tar`）而非
@@ -75,8 +75,8 @@
     vllm mars 内核路径必经），无编译器 → EngineCore 初始化失败（进程内运行
     报 `Failed to find C compiler`；spawn 的 EngineCore 直接段错误
     `fail to create device last error buffer`）。官方 HPCC install.sh 装
-    `build-essential` 同理。**对照实证**：旧 ubuntu24.04 镜像（metax 底座带
-    gcc 13.3）容器内 Qwen3.5-4B TP=1 生成 e2e PASS；无 gcc 的新镜像同用例
+   `build-essential` 同理。**对照实证**：旧 ubuntu24.04 镜像（厂商底座带
+   gcc 13.3）容器内 Qwen3.5-4B TP=1 生成 e2e PASS；无 gcc 的新镜像同用例
     段错误。修复：`debs-toolchain/`（gcc/g++/make/libc6-dev +
     libjpeg-turbo8/libpng16-16，37 deb/61MB）作为独立层加在 vllm 闭包层之后
     （保持前层缓存稳定），并同步补 ENV 的 ffmpeg 库路径（torchcodec）。
@@ -99,7 +99,7 @@
 | 组件 | 版本 | 备注 |
 |------|------|------|
 | ubuntu | 22.04 | 离线包（crane pull amd64） |
-| HPCC SDK | 3.10.2.6 | `/mnt/data1/pkgs/X201/hpcc-sdk-3.10.2.6` |
+| HPCC SDK | 3.10.2.6 | 构建机 `/mnt/data1/pkgs/<GPU 型号子目录>/hpcc-sdk-3.10.2.6`（build.sh 自动探测，见脚本） |
 | Mars 驱动 | 3.100.2 | `mars-driver-3.100.2-deb-x86_64.run`（umd） |
 | torch | 2.13.0+mars3.10.2.6 | cp312 linux_x86_64 |
 | triton | 3.6.0+mars3.10.2.6torch2.13 | cp312 |
@@ -115,7 +115,7 @@
 
 | 日期 | tag | 构建结果 | 验证 | 推送 |
 |------|-----|----------|------|------|
-| 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×X201 + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |
+| 2026-12-19 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC192249` | ✅ 构建成功（31.4GB 磁盘/10.8GB 内容） | ✅ 构建时验证（torch/vllm/vllm_mars/hcoplib + platform_plugins=['mars']）；✅ GPU 冒烟（2×Mars GPU + matmul）；✅ CLI RC=0（带卡）；✅ 平台探测 HtsmlHpccPlatform；生成 e2e 见下 | 推送中 |
 | 2026-12-19 | `...RC192249`（作废） | ⚠️ 缺 build-essential → 容器内 vllm 引擎初始化失败（triton JIT 无 C 编译器） | ❌ 生成 e2e 段错误（对照：旧 ubuntu24.04 镜像带 gcc → e2e PASS，定位见踩坑 11） | 已停止推送，镜像待删 |
 | 2026-12-20 | `0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022` | ✅ 构建成功（debs-toolchain 44 deb：gcc/g++/make/libc6-dev + libjpeg/libpng/libxcb1/libfreetype6） | ✅ 构建时验证；✅ GPU 冒烟；✅ 生成 e2e GEN_E2E_OK（Qwen3.5-4B TP=1）；✅ TORCHCODEC_OK + TORCHVISION_IO_OK | ✅ **已推送 ACR**（digest sha256:6201b998...，13 层，2026-12-20 01:07） |
 | 2026-12-27 | `0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015` | ✅ 构建成功。**0.36 起 Dockerfile 移至 vLLM-mars 仓 v0.36.0-dev 分支 mars/docker/**（本目录仍为 0.35 线定义 + deb 工具包来源，DOCKER_KIT 同步）；vllm_mars wheel 用分支 tip 重建版 2aa5b1c0（Release 附件 b9bb6398 缺 hcHostAlloc_v0 映射已隔离并于 2026-12-27 替换为重建版（GitHub/Gitee 双端，sha256 回读一致）） | ✅ 构建时验证 + GPU 冒烟 + Qwen3.8-27B tp1（bench 24/25 \|Δ\|≤5% + gen_e2e OK）+ Qwen4-35B-A3B tp2（深预热定界 PASS）——详见分支 mars/docker/AGENTS.md §4 | ✅ **已推送 ACR**（digest sha256:8dbddecb...，2026-12-27 14:17） |

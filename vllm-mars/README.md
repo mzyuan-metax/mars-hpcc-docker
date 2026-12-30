@@ -1,6 +1,6 @@
 # vllm-mars 镜像
 
-Mars HTHPCC GPU（X201）上的 vLLM 推理镜像：host vLLM（empty 构建）+ vllm_mars
+Mars HTHPCC GPU 上的 vLLM 推理镜像：host vLLM（empty 构建）+ vllm_mars
 平台插件 + hcoplib 算子库 + pytorch-mars/triton-mars + HPCC SDK/驱动用户态，
 全部离线安装，单镜像即可部署 LLM 推理服务。
 
@@ -54,7 +54,7 @@ bash build.sh
 
 > **GPU 直通（Mars 平台）**：容器内 GPU 需要三类设备节点 + 大共享内存：
 > `/dev/htcd`（驱动控制）+ `/dev/dri/renderD*`（每卡一个渲染节点）+
-> `--shm-size`（默认 64MB 不够）。本机（2×X201）示例：
+> `--shm-size`（默认 64MB 不够）。2×Mars GPU 宿主机示例：
 > `--device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/renderD129 --shm-size=16g`。
 > 设备节点清单在每台宿主机上确认：`ls /dev/htcd* /dev/dri/`，或捕获宿主机
 > GPU 进程打开的 fd（`ls -l /proc/<pid>/fd | grep /dev/`）。
@@ -79,7 +79,7 @@ docker run --device /dev/htcd --device /dev/dri/renderD128 --device /dev/dri/ren
 
 ## 验证门禁（发布前必过）
 
-1. **GPU 冒烟**：上方 `--gpus all` torch matmul（2×X201 任一卡）；
+1. **GPU 冒烟**：上方 torch matmul（2×Mars GPU 任一卡）；
 2. **导入探针**：`import torch/vllm/vllm_mars/hcoplib` 全绿，版本与 tag 一致，
    `vllm.platform_plugins` entry-point 含 `mars`；
 3. **CLI**：容器内 `vllm --help`（或 `python -m vllm.entrypoints.cli main --help`）rc=0；
