@@ -50,16 +50,27 @@ SGLANG_FORCE_CONFIDENTIAL_COMPUTE=0
 
 ## 4. 推理服务
 
-- omni 服务面 = `sgl-omni` CLI（console script）+ `omni` sglang serve backend 插件；具体 serve 命令依模型/pipeline 而定（见上游 sglang-omni 文档）。
-- 宿主 sglang flags（**1.0.0 CLI**）：`--attention-backend triton --disable-decode-cuda-graph --disable-prefill-cuda-graph --skip-server-warmup`（注意 `--disable-cuda-graph` 在 sglang 1.0 已移除，改用 decode/prefill 两个专用 flag）。
+全部支持的启动方式（实证项已标注；本镜像 = omni 运行时 + 宿主 sglang 1.0.0 基座）。
 
-**基座 e2e 验证记录（2026-12-21，本镜像，真卡 Qwen3.5-4B）**——serve 命令按上述 flags、`/generate` 与 `/v1/chat/completions` 验证：
+1. **宿主 sglang 普通 serve 推理**（基座路径）：
 
-- 服务器 fired up：模型加载 4.98s（8.71GB）、KV cache 662676 tokens；
-- `/generate`：连贯结构化中文答案（finish=stop，47 tokens；首请求 22.7s 含 triton JIT 服务中编译——本镜像早于 auto-warmup 默认启用，部署配置含 `--skip-server-warmup`）；
-- `/v1/chat/completions`（enable_thinking:false）：`"2"`（finish=stop，2 tokens）。
+   ```bash
+   python -m sglang.launch_server --model-path <model> --host 0.0.0.0 --port 30000 \
+     --trust-remote-code --attention-backend triton \
+     --disable-decode-cuda-graph --disable-prefill-cuda-graph --skip-server-warmup
+   ```
 
-omni 模型（语音/TTS pipeline）生成 e2e 待补——构建机暂无 omni 模型。
+   简注：**已实证**——2026-12-21 基座 e2e（真卡 Qwen3.5-4B）：模型加载 4.98s（8.71GB）、KV cache 662676 tokens；`/generate` 连贯结构化中文答案（finish=stop，47 tokens；首请求 22.7s 含 triton JIT 服务中编译——本镜像早于 auto-warmup 默认启用，部署配置含 `--skip-server-warmup`）；`/v1/chat/completions`（enable_thinking:false）返回 "2"（finish=stop，2 tokens）。此为 sglang 1.0.0 线在 Mars 上的首次真卡 e2e。注意 `--disable-cuda-graph` 在 sglang 1.0 已移除（decode/prefill 两个专用 flag 分设）。
+
+2. **sgl-omni CLI（omni/语音/TTS pipeline）**：
+
+   ```bash
+   sgl-omni --help
+   ```
+
+   简注：omni 服务面 = `sgl-omni` CLI（console script）+ `omni` sglang serve backend 插件；具体 serve 命令依模型/pipeline 而定（见上游 sglang-omni 文档）。**CLI 挂载已实证**（`sgl-omni --help` 正常退出）；omni 模型生成 e2e 待补（构建机暂无 omni 模型）——模型到位后补跑回填。
+
+边界说明：本镜像无 auto-warmup（早于 sglang-mars #24 默认启用）——需要开箱首请求不冷的部署请用 sglang-mars 线 A3 镜像（`../sglang-mars/SGLANG-100-README.md`）。
 
 ## 5. 性能测试
 

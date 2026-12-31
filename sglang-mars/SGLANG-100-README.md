@@ -65,32 +65,46 @@ LD_LIBRARY_PATH=<torch/hpcc 用户态组件路径>
 
 ## 4. 推理服务
 
-示例模型：Qwen4-35B-A3B（换模型按同模式替换路径/flags）。容器内启动（A3 配置——**warmup 零参数自动跑**；1.0.0 线图像处理器用 `--image-processor-backend pil`，无需 0.5.23 线的 PLE override）：
+全部支持的启动方式（真机实证；示例模型 Qwen4-35B-A3B——换模型按同模式替换路径/flags。各方式共同点：启动自动预热零参数、镜像 ENV 已预置；1.0.0 线图像处理器用 `--image-processor-backend pil`，无需 0.5.23 线的 PLE override）。
 
-```bash
-python -m sglang.launch_server \
-  --model-path /mnt/data1/models/Qwen4-35B-A3B --host 0.0.0.0 --port 30000 --tp 2 \
-  --trust-remote-code --disable-prefill-cuda-graph --cuda-graph-max-bs-decode 2 \
-  --mem-fraction-static 0.733 \
-  --attention-backend triton \
-  --linear-attn-prefill-backend triton --linear-attn-decode-backend triton \
-  --linear-attn-verify-backend triton --mamba-ssm-dtype bfloat16 \
-  --speculative-algorithm NEXTN --speculative-num-steps 3 \
-  --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
-  --image-processor-backend pil
-```
+1. **普通 serve 推理**（无投机参数）：
 
-验证（服务就绪后，curl OpenAI 兼容接口）：
+   ```bash
+   python -m sglang.launch_server \
+     --model-path /mnt/data1/models/Qwen4-35B-A3B --host 0.0.0.0 --port 30000 --tp 2 \
+     --trust-remote-code --disable-prefill-cuda-graph --cuda-graph-max-bs-decode 2 \
+     --mem-fraction-static 0.733 \
+     --attention-backend triton \
+     --linear-attn-prefill-backend triton --linear-attn-decode-backend triton \
+     --linear-attn-verify-backend triton --mamba-ssm-dtype bfloat16 \
+     --image-processor-backend pil
+   ```
 
-```bash
-curl -s http://127.0.0.1:30000/v1/chat/completions -H "Content-Type: application/json" -d '{
-  "model": "default",
-  "messages": [{"role": "user", "content": "The capital of France is"}],
-  "max_tokens": 16, "temperature": 0
-}'
-```
+   简注：1.0.0 线基座路径生成 e2e 已通过（Mars 上首次真卡 e2e：hybrid 模型 /generate + /v1/chat/completions 连贯）；当前镜像在同基座上追加自动预热与 conv1d native 路由，基座路径不变。
 
-预期输出：`choices[0].message.content` 为连贯续写。镜像内实测 /generate 探针原文：`" Paris. The capital of Germany is Berlin. The capital of Italy is Rome."`（连贯、确定性）。首请求即温级 TTFT（auto-warmup 已消解首调税）。
+2. **MTP 投机解码**（方式 1 + NEXTN 参数——A3 实证配置）：
+
+   ```bash
+   python -m sglang.launch_server \
+     --model-path /mnt/data1/models/Qwen4-35B-A3B --host 0.0.0.0 --port 30000 --tp 2 \
+     --trust-remote-code --disable-prefill-cuda-graph --cuda-graph-max-bs-decode 2 \
+     --mem-fraction-static 0.733 \
+     --attention-backend triton \
+     --linear-attn-prefill-backend triton --linear-attn-decode-backend triton \
+     --linear-attn-verify-backend triton --mamba-ssm-dtype bfloat16 \
+     --speculative-algorithm NEXTN --speculative-num-steps 3 \
+     --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 \
+     --image-processor-backend pil
+   ```
+
+   简注：A3 基准门与镜像级 15 点性能矩阵均以此方式实测（accept length ≈ 3.96）。
+
+3. **验证接口**（两种方式通用）：`curl /v1/chat/completions`（OpenAI 兼容）与 `/generate`。镜像内实测探针（temperature 0、确定性）：`" Paris. The capital of Germany is Berlin. The capital of Italy is Rome."`——连贯续写；首请求即温级 TTFT（自动预热已消解首调税）。
+
+边界说明：
+
+- `--speculative-config` 在 0.5.23/1.0.0 分支 CLI 中不存在（后续上游版本参数）；本线 MTP = `--speculative-algorithm NEXTN` 参数族。
+- CLI `--speculative-algorithm` 支持 EAGLE/EAGLE3/NGRAM/STANDALONE/DFLASH/DSPARK/UNO 等内置算法——未经真机验证，不列为支持方式（本 README 只列实证项）。
 
 ## 5. 性能测试
 
