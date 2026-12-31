@@ -113,40 +113,89 @@ LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-libs:
 - 镜像自带 gcc/g++/make 工具链层（triton-mars 运行时 JIT 必需，勿删）；
 - `LD_LIBRARY_PATH` 已含 ffmpeg 库路径（torchcodec/torchvision.io 可用）。
 
-## 4. 推理服务
+## 4. 推理服务（全部支持的启动方式）
 
-示例模型 Qwen4-35B-A3B（106G，MoE + QSA 稀疏注意力 + 内置 MTP，双卡
-TP=2；模型路径按实际替换）：
+本镜像共支持 3 种启动方式（1–3）+ 2 项模型级能力（4–5，随启动方式自动
+生效；模型路径按实际替换；各项注记验证等级）：
 
-```bash
-docker run -d --name vllm-serve \
-  --device /dev/htcd \
-  --device /dev/dri/renderD128 \
-  --device /dev/dri/renderD129 \
-  --shm-size=16g \
-  -v /path/to/models:/models \
-  -p 8000:8000 \
-  registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015 \
-  vllm serve /models/Qwen4-35B-A3B \
-  --served-model-name qwen4 \
-  --tensor-parallel-size 2 \
-  --max-model-len 8192 \
-  --gpu-memory-utilization 0.90 \
-  --trust-remote-code \
-  --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
-  --port 8000
-```
+1. **普通服务启动**（`vllm serve`，OpenAI 兼容 API，无投机解码；
+   torch.compile + CUDA graphs 默认开启）：
 
-服务就绪（`/health` 返回 200）后验证：
+   ```bash
+   docker run -d --name vllm-serve \
+     --device /dev/htcd \
+     --device /dev/dri/renderD128 \
+     --device /dev/dri/renderD129 \
+     --shm-size=16g \
+     -v /path/to/models:/models \
+     -p 8000:8000 \
+     registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015 \
+     vllm serve /models/Qwen3.8-27B \
+     --served-model-name qwen38 \
+     --tensor-parallel-size 1 \
+     --max-model-len 8192 \
+     --gpu-memory-utilization 0.90 \
+     --trust-remote-code \
+     --max-num-seqs 24 \
+     --port 8000
+   ```
+
+   注：Qwen3.8-27B 单卡实测配置——`--max-num-seqs 24` 为单卡必需（GDN/Mamba
+   cache 预算下默认 256 会 CUDA graph capture 失败）；Qwen4-35B-A3B 双卡改用
+   `--tensor-parallel-size 2` 并去掉 `--max-num-seqs`。验证：镜像内实测
+   （RC270015，Qwen3.8-27B tp1 基准 24/25 指标 |Δ|≤5%）。
+
+2. **MTP 投机解码启动**（内置 MTP 的模型，如 Qwen3.5/3.8/Qwen4 系列；
+   0.36 原生拒绝采样，docker 包装同方式 1）：
+
+   ```bash
+   vllm serve /models/Qwen4-35B-A3B \
+     --served-model-name qwen4 \
+     --tensor-parallel-size 2 \
+     --max-model-len 8192 \
+     --gpu-memory-utilization 0.90 \
+     --trust-remote-code \
+     --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
+     --port 8000
+   ```
+
+   注：镜像内实测（RC270015，Qwen4-35B-A3B tp2 容器基准 MTP 接受长度
+   3.0）；0.36 线性能矩阵 MTP 档与 issue #4 W8A8 MTP 实证在案。
+
+3. **离线批量推理**（python API `LLM().generate()`，非常驻服务；脚本必须
+   带 `if __name__ == "__main__":` 守卫——vllm V1 spawn 会重入主模块）：
+
+   ```bash
+   docker run --rm \
+     --device /dev/htcd \
+     --device /dev/dri/renderD128 \
+     --device /dev/dri/renderD129 \
+     --shm-size=16g \
+     -v /path/to/models:/models \
+     -v $PWD/gen_e2e.py:/gen_e2e.py:ro \
+     registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.36.be83db9.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC270015 \
+     python /gen_e2e.py
+   ```
+
+   注：镜像发布验证即此方式（gen_e2e.py 见本目录，按模型改路径/参数）。
+   验证：镜像内实测（RC270015，Qwen3.8-27B tp1，GEN_E2E_OK）。
+
+模型级支持（无专属启动参数，随方式 1/2 自动生效）：
+
+4. **W8A8 量化检查点**（compressed-tensors）直接 serve，无需额外参数。
+   注：0.36 线真机实证（Qwen3-32B.w8a8 tp2 输出吞吐 ×1.25–1.83 vs fp16）；
+   镜像容器内未单独实测。
+5. **VLM 多模态请求**（`/v1/chat/completions` + 图像输入；Qwen3.8/Qwen4
+   均为 VLM 模型）。注：0.36 线真机矩阵 mm224 组实证；镜像容器内未单独
+   实测（镜像基准为 text 通道）。
+
+方式 1/2 服务就绪（`/health` 返回 200）后请求示例：
 
 ```bash
 curl -s http://127.0.0.1:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"qwen4","messages":[{"role":"user","content":"你好"}],"max_tokens":64}'
+  -d '{"model":"qwen38","messages":[{"role":"user","content":"你好"}],"max_tokens":64}'
 ```
-
-Qwen3.8-27B 单卡（tp1）注意：GDN/Mamba cache 预算约束下默认
-`--max-num-seqs 256` 会 CUDA graph capture 失败，须加 `--max-num-seqs 24`。
 
 ## 5. 性能测试
 

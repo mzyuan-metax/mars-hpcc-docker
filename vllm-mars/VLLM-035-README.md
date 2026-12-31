@@ -106,39 +106,76 @@ LD_LIBRARY_PATH=/opt/conda/lib/python3.12/site-packages/torch/lib:/opt/xcb-libs:
   `-e CUDA_VISIBLE_DEVICES=0` 选卡；
 - 只传 `/dev/htcd` 不传渲染节点会报 CUDA driver initialization failed。
 
-## 4. 推理服务
+## 4. 推理服务（全部支持的启动方式）
 
-示例模型 Qwen4-35B-A3B（106G，MoE + 内置 MTP，双卡 TP=2；模型路径按实际替换）：
+本镜像共支持 3 种启动方式（模型路径按实际替换；各方式注记验证等级）：
 
-```bash
-docker run -d --name vllm-serve \
-  --device /dev/htcd \
-  --device /dev/dri/renderD128 \
-  --device /dev/dri/renderD129 \
-  --shm-size=16g \
-  -v /path/to/models:/models \
-  -p 8000:8000 \
-  registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022 \
-  vllm serve /models/Qwen4-35B-A3B \
-  --served-model-name qwen4 \
-  --tensor-parallel-size 2 \
-  --max-model-len 8192 \
-  --gpu-memory-utilization 0.90 \
-  --trust-remote-code \
-  --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
-  --port 8000
-```
+1. **普通服务启动**（`vllm serve`，OpenAI 兼容 API，无投机解码；
+   torch.compile + CUDA graphs 默认开启）：
 
-服务就绪（`/health` 返回 200）后验证：
+   ```bash
+   docker run -d --name vllm-serve \
+     --device /dev/htcd \
+     --device /dev/dri/renderD128 \
+     --device /dev/dri/renderD129 \
+     --shm-size=16g \
+     -v /path/to/models:/models \
+     -p 8000:8000 \
+     registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022 \
+     vllm serve /models/Qwen3.5-4B \
+     --served-model-name qwen35 \
+     --max-model-len 8192 \
+     --gpu-memory-utilization 0.90 \
+     --trust-remote-code \
+     --port 8000
+   ```
+
+   注：单卡 TP=1 示例（Qwen3.5-4B）；双卡大模型（如 Qwen4-35B-A3B）加
+   `--tensor-parallel-size 2`。验证：0.35 线真机实测（宿主机矩阵
+   2026-12-26）；镜像容器内 serve 未单独实测（镜像发布验证 = CLI + 离线 e2e）。
+
+2. **MTP 投机解码启动**（内置 MTP 的模型，如 Qwen3.5/3.8/Qwen4 系列；
+   追加投机解码参数，docker 包装同方式 1）：
+
+   ```bash
+   vllm serve /models/Qwen4-35B-A3B \
+     --served-model-name qwen4 \
+     --tensor-parallel-size 2 \
+     --max-model-len 8192 \
+     --gpu-memory-utilization 0.90 \
+     --trust-remote-code \
+     --speculative-config '{"method":"mtp","num_speculative_tokens":2}' \
+     --port 8000
+   ```
+
+   注：0.35 线真机实测（Qwen3.5-4B 等内置 MTP 模型，MTP 接受长度
+   2.96，宿主机矩阵）；镜像容器内未单独实测。
+
+3. **离线批量推理**（python API `LLM().generate()`，非常驻服务；脚本必须
+   带 `if __name__ == "__main__":` 守卫——vllm V1 spawn 会重入主模块）：
+
+   ```bash
+   docker run --rm \
+     --device /dev/htcd \
+     --device /dev/dri/renderD128 \
+     --device /dev/dri/renderD129 \
+     --shm-size=16g \
+     -v /path/to/models:/models \
+     -v $PWD/gen_e2e.py:/gen_e2e.py:ro \
+     registry.cn-shanghai.aliyuncs.com/insi-tech/vllm-mars:0.35.g17de166.hpcc3.10.2.6-torch2.13-py312-ubuntu22.04-amd64-RC200022 \
+     python /gen_e2e.py
+   ```
+
+   注：镜像发布验证脚本即此方式（本目录 `gen_e2e.py`，Qwen3.5-4B TP=1）。
+   验证：镜像内实测（RC200022，GEN_E2E_OK）。
+
+方式 1/2 服务就绪（`/health` 返回 200）后请求示例：
 
 ```bash
 curl -s http://127.0.0.1:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"qwen4","messages":[{"role":"user","content":"你好"}],"max_tokens":64}'
+  -d '{"model":"qwen35","messages":[{"role":"user","content":"你好"}],"max_tokens":64}'
 ```
-
-小模型快速验证（Qwen3.5-4B 单卡 TP=1）：把模型路径换成 Qwen3.5-4B、去掉
-`--tensor-parallel-size`/`--speculative-config` 即可。
 
 ## 5. 性能测试
 
