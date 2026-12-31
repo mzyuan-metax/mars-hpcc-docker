@@ -53,9 +53,13 @@ LD_LIBRARY_PATH=/opt/llama:/opt/hpcc/lib:/opt/hpcc/htshmem/lib:/opt/hpcc/ompi/li
 - 设备节点按宿主机实际清单核对（`ls /dev/htcd* /dev/dri/`）；单卡任务挂一个
   renderD 节点即可，双卡机两个都挂。
 
-## 4. 推理服务
+## 4. 全部支持启动方式
 
-以 Qwen4-35B-A3B 为例；换模型按同模式替换路径/flags：
+核证等级标注：【镜像内实测】= 本镜像真机实测有档；【源码级核证】= 引擎源码
+字段级核证；【引擎级真机实测】= 同引擎线真机实测（非本镜像内复跑）；
+【占位待补充】= 镜像内核证待真机恢复补核。
+
+1. **OpenAI 兼容推理服务（llama-server，CUDA graphs ON）**【镜像内实测】
 
 ```bash
 docker run -d --name llamacpp \
@@ -72,11 +76,99 @@ docker run -d --name llamacpp \
   --port 8080
 ```
 
+   - OpenAI 接口 `/v1/chat/completions`、健康检查 `/health`。
+   - thinking 模型（Qwen4/Qwen3.5 等）默认输出落 reasoning 字段；要直接答案
+     请求带 `"chat_template_kwargs": {"enable_thinking": false}`。
+
+2. **原生 API 服务（llama-server 内建）**【源码级核证】
+
+   - 启动命令同方式 1；llama-server 内建原生接口 `/api/generate`、`/api/chat`、
+     `/api/embed` 等。
+
+3. **多卡 tensor split 服务（`--tensor-split`）**【引擎级真机实测（AllReduce 跑在
+   HCCL 上，tensor-split pp512 +48%）；镜像内复核占位待补充】
+
+```bash
+# 双卡机：docker run 增加 --device /dev/dri/renderD129，容器内命令：
+llama-server \
+  -m /models/Qwen4-35B-A3B-Q4_K_M.gguf \
+  -ngl 99 \
+  --tensor-split 1,1 \
+  --host 0.0.0.0 \
+  --port 8080
+```
+
+   - 该版二进制树多卡 AllReduce 经 cu-bridge NCCL→HCCL。
+
+4. **MTP 自投机解码服务（`--spec-type draft-mtp`）**【引擎级真机实测（v1.2.0
+   引擎面，解码 +24%）；镜像内复核占位待补充】
+
+```bash
+# docker run 包装同方式 1，容器内命令：
+llama-server \
+  -m /models/Qwen4-35B-A3B-Q4_K_M.gguf \
+  --spec-type draft-mtp \
+  -c 8192 \
+  -ngl 99 \
+  --host 0.0.0.0 \
+  --port 8080
+```
+
+   - GGUF 内嵌 MTP 张量（`blk.*.nextn.*`）时自动启用自投机；须显式 `-c`
+     （MTP 使 KV 翻倍）。
+
+5. **单轮/脚本化生成（llama-cli）**【源码级核证；镜像内复核占位待补充】
+
+```bash
+docker run --rm \
+  --device /dev/htcd \
+  --device /dev/dri/renderD128 \
+  --shm-size=16g \
+  -v /path/to/models:/models:ro \
+  registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649 \
+  llama-cli \
+  -m /models/Qwen3.5-2B-Q4_K_M.gguf \
+  -st \
+  -p "用一句话介绍你自己" \
+  -n 128 \
+  -ngl 99
+```
+
+6. **性能基准（llama-bench）**【源码级核证；镜像内实测占位待补充】
+
+```bash
+docker run --rm \
+  --device /dev/htcd \
+  --device /dev/dri/renderD128 \
+  --shm-size=16g \
+  -v /path/to/models:/models:ro \
+  registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649 \
+  llama-bench \
+  -m /models/Qwen4-35B-A3B-Q4_K_M.gguf \
+  -ngl 99 \
+  -p 512 \
+  -n 128
+```
+
+7. **模型量化（llama-quantize）**【引擎级真机实测（Q4_K_M 管线）；镜像内复核占位待补充】
+
+```bash
+docker run --rm \
+  -v /path/to/models:/models:ro \
+  registry.cn-shanghai.aliyuncs.com/insi-tech/llamacpp-mars:1.2.0.hpcc3.10.2.6-ubuntu22.04-amd64-RC221649 \
+  llama-quantize \
+  /models/<model>-f16.gguf \
+  /models/<model>-Q4_K_M.gguf \
+  Q4_K_M
+```
+
+通用注意：
+
 - `-m` 必须指向具体 `.gguf` 文件（目录不被扫描，分片命名
   `model-XXXXX-of-YYYYY.gguf` 例外）。
-- OpenAI 接口 `/v1/chat/completions`、健康检查 `/health`。
-- thinking 模型（Qwen4/Qwen3.5 等）默认输出落 reasoning 字段；要直接答案请求带
-  `"chat_template_kwargs": {"enable_thinking": false}`。
+- 该版不含 test-backend-ops（算子级验证见注意事项）。
+- 多模态（`--mmproj`）、llama-perplexity 等：该版镜像内核证待真机恢复补核
+  （占位待补充）。
 
 ## 5. 性能测试
 
